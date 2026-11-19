@@ -1,4 +1,4 @@
-"""Minecraft bridge — Robotics CMC status + self-service whitelist.
+"""Minecraft bridge — Robotics Club status + self-service whitelist.
 
 Talks to the club's Pterodactyl panel through its Client API (start/stop
 state, console command, file read/write of ``whitelist.json``) and does a
@@ -237,7 +237,7 @@ async def status_ping(host: str, port: int,
 
 # ── Cog ────────────────────────────────────────────────────────────────
 class Minecraft(commands.Cog):
-    """Robotics CMC server status, self-service whitelist and player tagging."""
+    """Robotics Club server status, self-service whitelist and player tagging."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -498,7 +498,7 @@ class Minecraft(commands.Cog):
     # wrappers over the same menu, so keeping both only cost a second top-level
     # slot out of the 100 the guild can hold.
     @commands.hybrid_command(name="minecraft",
-                             description="Robotics CMC menu: status, link, unlink, server control.")
+                             description="Robotics Club menu: status, link, unlink, server control.")
     @commands.guild_only()
     async def minecraft(self, ctx: commands.Context):
         await self._menu(ctx)
@@ -718,7 +718,7 @@ class Minecraft(commands.Cog):
     @commands.guild_only()
     @commands.cooldown(1, 15, commands.BucketType.user)
     async def mcstart(self, ctx: commands.Context):
-        """Boot the Robotics CMC server."""
+        """Boot the Robotics Club server."""
         await self._power(ctx, "start")
 
     @commands.hybrid_command(name="mcstop",
@@ -726,7 +726,7 @@ class Minecraft(commands.Cog):
     @commands.guild_only()
     @commands.cooldown(1, 15, commands.BucketType.user)
     async def mcstop(self, ctx: commands.Context):
-        """Gracefully shut down the Robotics CMC server."""
+        """Gracefully shut down the Robotics Club server."""
         await self._power(ctx, "stop")
 
     @commands.hybrid_command(name="mcrestart",
@@ -734,7 +734,7 @@ class Minecraft(commands.Cog):
     @commands.guild_only()
     @commands.cooldown(1, 15, commands.BucketType.user)
     async def mcrestart(self, ctx: commands.Context):
-        """Gracefully restart the Robotics CMC server."""
+        """Gracefully restart the Robotics Club server."""
         await self._power(ctx, "restart")
 
     async def _power_core(self, member: discord.Member, lang: str,

@@ -1,4 +1,4 @@
-"""Minecraft gameplay economy — RoboticsCMC profiles, leaderboards and shop.
+"""Minecraft gameplay economy — Robotics Club profiles, leaderboards and shop.
 
 This cog is **read-mostly on purpose**. Every command either displays mirrored
 state or writes a *request*. It never moves money: ``/mcbuy`` creates a
@@ -119,12 +119,12 @@ class _Profile:
 
 
 class MCEconomy(commands.Cog, name="MCEconomy"):
-    """Profile, leaderboard and market commands for RoboticsCMC.
+    """Profile, leaderboard and market commands for Robotics Club.
 
 Every command lives under the ``/mc`` group. The global slash-command tree sits
 at 99 of its 100 slots, and a group costs exactly one top-level slot however
 many children it holds, so everything fits in one. ``/minecraft`` still opens
-the RoboticsCMC server menu (link, unlink, server control).
+the Robotics Club server menu (link, unlink, server control).
 """
 
     def __init__(self, bot: commands.Bot):
@@ -136,7 +136,7 @@ the RoboticsCMC server menu (link, unlink, server control).
     # body, and it skips anything that already has a parent (the children).
     mc = app_commands.Group(
         name="mc",
-        description="RoboticsCMC — profiles, leaderboards, market, orders and server status.",
+        description="Robotics Club — profiles, leaderboards, market, orders and server status.",
     )
 
     @mc.command(name="status",
@@ -243,7 +243,7 @@ the RoboticsCMC server menu (link, unlink, server control).
         await interaction.response.send_autocomplete(choices[:25])
 
     # ------------------------------------------------------------------
-    @mc.command(name="shop", description="Browse the RoboticsCMC market.")
+    @mc.command(name="shop", description="Browse the Robotics Club market.")
     @app_commands.describe(category="Filter by category (or leave as all)")
     async def mc_shop(self, interaction: discord.Interaction,
                       category: str = "all"):
@@ -256,7 +256,7 @@ the RoboticsCMC server menu (link, unlink, server control).
             await interaction.followup.send("The market is empty right now.", ephemeral=True)
             return
 
-        embed = discord.Embed(title="RoboticsCMC market", colour=discord.Colour.green())
+        embed = discord.Embed(title="Robotics Club market", colour=discord.Colour.green())
         for item in items[:10]:
             key = item.get("item_key", "?")
             label = str(key).replace("_", " ").title()

@@ -38,11 +38,19 @@ GUILD_ID = _env("GUILD_ID", default=None, cast=int)
 
 # ── Appwrite data store ────────────────────────────────────────────────
 APPWRITE_ENDPOINT = _env("APPWRITE_ENDPOINT", "https://appwrite.alibks.dev/v1")
-APPWRITE_PROJECT_ID = _env("APPWRITE_PROJECT_ID", "robotics-ops", required=True)
-APPWRITE_API_KEY = _env("APPWRITE_API_KEY", required=True)
-APPWRITE_DATABASE_ID = _env("APPWRITE_DATABASE_ID", "robotics_hub")
+APPWRITE_PROJECT_ID = _env("APPWRITE_PROJECT_ID", "club-os-prod", required=True)
+APPWRITE_AUTH_TYPE = _env("APPWRITE_AUTH_TYPE", "service_identity")
+APPWRITE_API_KEY = _env("APPWRITE_API_KEY", default="")
+APPWRITE_SERVICE_EMAIL = _env("APPWRITE_SERVICE_EMAIL", "bot-service@cmc-robotics.internal")
+APPWRITE_SERVICE_PASSWORD = _env("APPWRITE_SERVICE_PASSWORD", "")
+APPWRITE_SERVICE_SESSION_TOKEN = _env("APPWRITE_SERVICE_SESSION_TOKEN", "")
+APPWRITE_GET_MEMBER_FUNCTION_ID = _env("APPWRITE_GET_MEMBER_FUNCTION_ID", "fn_get_member")
+APPWRITE_DATABASE_ID = _env("APPWRITE_DATABASE_ID", "discord_bot")
+CLUB_OS_DATABASE_ID = _env("CLUB_OS_DATABASE_ID", "club_os")
 
 # ── Channel names (matches #channel names on the server) ───────────────
+VERIFICATION_AUDIT_ONLY_MODE = _env("VERIFICATION_AUDIT_ONLY_MODE", "true").lower() in ("true", "1", "yes")
+
 CHANNEL_RULES = _env("CHANNEL_RULES", "•📚•-rules-of-the-server")
 CHANNEL_WELCOME = _env("CHANNEL_WELCOME", "•👋•-joins")
 CHANNEL_GOODBYE = _env("CHANNEL_GOODBYE", "•👋•-leaves")
@@ -183,7 +191,7 @@ MC_PTERO_CLIENT_KEY = _env("MC_PTERO_CLIENT_KEY", "")
 MC_SERVER_ID = _env("MC_SERVER_ID", "")
 MC_ADDRESS = _env("MC_ADDRESS", "")
 MC_PORT = _env("MC_PORT", 25566, cast=int)
-MC_SERVER_NAME = _env("MC_SERVER_NAME", "Robotics CMC")
+MC_SERVER_NAME = _env("MC_SERVER_NAME", "Robotics Club")
 
 # Public BlueMap web UI, shown on the /mc status card. Blank hides the field,
 # so the same build works before the map is published.
@@ -269,3 +277,19 @@ UPTIME_FAILURES_BEFORE_ALERT = _env("UPTIME_FAILURES_BEFORE_ALERT", 3, cast=int)
 # nothing. Set it to enable.
 DEADMAN_URL = _env("DEADMAN_URL", "")
 DEADMAN_POLL_SECONDS = _env("DEADMAN_POLL_SECONDS", 300, cast=int)
+
+# ── Web dashboard (integrated control center) ──────────────────────────
+# Runs inside the bot process on localhost; nginx reverse-proxies it.
+DASHBOARD_ENABLED = _env("DASHBOARD_ENABLED", True, cast=lambda v: str(v).lower() in ("1", "true", "yes", "on"))
+DASHBOARD_HOST = _env("DASHBOARD_HOST", "127.0.0.1")
+DASHBOARD_PORT = _env("DASHBOARD_PORT", 8787, cast=int)
+DASHBOARD_BASE_URL = _env("DASHBOARD_BASE_URL", "https://cr2.alibks.dev").rstrip("/")
+
+# Discord OAuth2 for dashboard login (staff-only access).
+DISCORD_OAUTH_CLIENT_ID = _env("DISCORD_OAUTH_CLIENT_ID", "")
+DISCORD_OAUTH_CLIENT_SECRET = _env("DISCORD_OAUTH_CLIENT_SECRET", "")
+DASHBOARD_SESSION_SECRET = _env("DASHBOARD_SESSION_SECRET", "")  # required in production
+
+# Cache/message-view tuning
+DASHBOARD_CACHE_TTL_SECONDS = _env("DASHBOARD_CACHE_TTL_SECONDS", 60, cast=int)
+DASHBOARD_MESSAGE_PAGE_SIZE = _env("DASHBOARD_MESSAGE_PAGE_SIZE", 50, cast=int)
