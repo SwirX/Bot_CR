@@ -357,7 +357,7 @@ before playing.
 
 ## ⛏️ Minecraft server bridge (`/minecraft`)
 
-The club's Minecraft server (Robotics CMC) is managed through **Pterodactyl's
+The club's Minecraft server (Robotics Club) is managed through **Pterodactyl's
 Client API** — no Minecraft plugins required:
 
 - `/minecraft` — opens the **interactive Minecraft hub**: the join
@@ -762,3 +762,30 @@ A huge thanks to the amazing folks who helped bring **Bot_CR** to life! 👏✨
 
 This project is open-source and licensed under the MIT License.
 Feel free to fork it, contribute, and make it your own! 🔄📜
+
+---
+
+## Web dashboard / control center (`cr2.alibks.dev`)
+
+CR2 includes an integrated web dashboard (aiohttp, running inside the bot process) for staff/admin control and visibility.
+
+**Features (v1)**
+- Discord OAuth2 login, restricted to bot staff/admins (deny-by-default).
+- Members view: verified / pending / unverified status (derived from verified role + store), search/filter, key identity/stats.
+- Server explorer: categories/channels/roles, per-channel permission view (overwrites, who can view/send/connect).
+- On-demand channel message viewer (loaded only when requested, cached with TTL; not auto-scraped).
+- Send messages as the bot to channels (with mention/tag support and allowed-mentions control) or DMs.
+- Send predefined action buttons (e.g. verification/onboarding info request via existing onboarding flow), extensible.
+- Dashboard action audit log and `/healthz`.
+
+**Setup**
+1. Create/configure a Discord OAuth2 application and add redirect URI: `https://cr2.alibks.dev/auth/callback` (or your `DASHBOARD_BASE_URL` + `/auth/callback`).
+2. Set env vars (see `.env.example`): `DASHBOARD_ENABLED`, `DASHBOARD_HOST`, `DASHBOARD_PORT`, `DASHBOARD_BASE_URL`, `DISCORD_OAUTH_CLIENT_ID`, `DISCORD_OAUTH_CLIENT_SECRET`, `DASHBOARD_SESSION_SECRET`.
+3. Staff access is granted to bot admins/operators/staff as resolved by bot config/perms (`BOT_ADMIN_USER_IDS`, staff roles, guild admin) in the configured `GUILD_ID`.
+4. Run behind HTTPS reverse proxy (nginx) to the local dashboard port. Do not expose the dashboard port publicly without auth/proxy.
+
+**Deployment notes (OCI/alibks pattern)**
+- DNS: `cr2.alibks.dev` A record via Cloudflare API (token from server `cloudflare.ini`).
+- TLS: certbot DNS-Cloudflare (`/etc/letsencrypt/live/cr2.alibks.dev/`).
+- Nginx: isolated site in `/etc/nginx/sites-enabled/cr2.alibks.dev` proxying to `127.0.0.1:<DASHBOARD_PORT>` (follow host’s 8444/proxy_protocol pattern).
+- Service: runs in `bot-cr.service` (`/home/ubuntu/Bot_CR`).
