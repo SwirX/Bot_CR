@@ -2052,7 +2052,7 @@ class Store:
         return side if isinstance(side, dict) else {}
 
     # ---------------------------------------------------------------
-    # RoboticsCMC gameplay economy (mirrors written by the game server).
+    # Robotics Club gameplay economy (mirrors written by the game server).
     #
     # Everything here is a *mirror* or a *request*. The bot never debits a
     # balance: /mcbuy writes a PENDING order and the server settles it against
@@ -2089,7 +2089,7 @@ class Store:
         return payload or dict(mc_curve.DEFAULT_CURVE)
 
     async def list_mc_profiles(self) -> list[dict]:
-        """Every synced RoboticsCMC profile, for the gameplay->hub XP sweep."""
+        """Every synced Robotics Club profile, for the gameplay->hub XP sweep."""
         return await self._list(_T["mc_profiles"], [])
 
     async def record_mc_xp_credit(self, discord_id, *, credited: int,

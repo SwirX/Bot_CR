@@ -77,7 +77,7 @@
   "mclink.bad_name": "❌ هذا لا يبدو اسم مستخدم ماينكرافت صحيحًا (حروف، أرقام، `_`، `-`، حتى 16 حرفًا).",
   "mclink.taken": "❌ **{name}** مرتبط بالفعل بحساب ديسكورد آخر. إذا كان هو حسابك، اطلب من الإدارة إعادة ربطه.",
   "mclink.already_linked": "❌ Your Discord account already has an active Minecraft link. Unlink it first (`/profile` → Minecraft tab → Unlink) to pair a different name.",
-  "mclink.announce": "🔐 **Robotics CMC — إعداد تسجيل الدخول لمرة واحدة**",
+  "mclink.announce": "🔐 **Robotics Club — إعداد تسجيل الدخول لمرة واحدة**",
   "mclink.dm_code": "**رمز الربط الخاص بك: `{code}`** — لاسم المستخدم `{name}`.\n\nادخل السيرفر واكتب `/mcverify {code}` داخل اللعبة. صالح لمدة **{minutes} دقيقة**. استخدام لمرة واحدة.",
   "mclink.dm_otp": "🔑 **رمز تسجيل الدخول لمرة واحدة الخاص بك لـ `{name}`:**\n\n```/otp {code}```\n\nاستخدام لمرة واحدة وينتهي خلال **{minutes} دقيقة**. إذا لم تدخل للتو، تجاهل هذه الرسالة.",
   "mclink.dm_closed": "❌ تعذّر إرسال رسالة خاصة إليك — افتح الرسائل الخاصة لهذا السيرفر ثم أعد تشغيل `/mclink`، أو استخدم أمر السلاش `/mclink` هنا وسأعرض لك الرمز بشكل خاص.",
