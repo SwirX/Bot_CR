@@ -571,6 +571,7 @@ class Store:
             "avatar_url": (duser or {}).get("avatar_url") or "",
             "joined_at": (duser or {}).get("joined_at") or None,
             "real_name": (ddata or {}).get("real_name") or "",
+            "gender": (ddata or {}).get("gender") or "",
             "birthday": (ddata or {}).get("birthday") or "",
             "birthday_full": (ddata or {}).get("birthday_full") or "",
             "verified": bool((ddata or {}).get("verified")),
@@ -609,7 +610,7 @@ class Store:
 
         # Discord-only stats/prefs -> discord_data.
         dd = {k: data[k] for k in (
-            "real_name", "verified", "birthday", "birthday_full", "lang",
+            "real_name", "gender", "verified", "birthday", "birthday_full", "lang",
             "last_xp_at", "notify_tasks", "notify_events",
             "notify_competitions", "notify_announcements") if k in data}
         if dd:
@@ -2051,7 +2052,7 @@ class Store:
         return side if isinstance(side, dict) else {}
 
     # ---------------------------------------------------------------
-    # RoboticsCMC gameplay economy (mirrors written by the game server).
+    # Robotics Club gameplay economy (mirrors written by the game server).
     #
     # Everything here is a *mirror* or a *request*. The bot never debits a
     # balance: /mcbuy writes a PENDING order and the server settles it against
@@ -2088,7 +2089,7 @@ class Store:
         return payload or dict(mc_curve.DEFAULT_CURVE)
 
     async def list_mc_profiles(self) -> list[dict]:
-        """Every synced RoboticsCMC profile, for the gameplay->hub XP sweep."""
+        """Every synced Robotics Club profile, for the gameplay->hub XP sweep."""
         return await self._list(_T["mc_profiles"], [])
 
     async def record_mc_xp_credit(self, discord_id, *, credited: int,

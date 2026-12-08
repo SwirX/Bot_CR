@@ -3,6 +3,7 @@ from datetime import timedelta
 from typing import Optional
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 import config
@@ -10,7 +11,8 @@ from data.store import store
 from data.store import StoreError
 from cogs.onboarding import cursive_nickname
 from cogs._ui import ConfirmView, PaginatorView
-from cogs._perms import is_bot_admin, mod_perms
+from cogs._perms import is_bot_admin, mod_perms, require_move_perms
+from cogs._purge import MESSAGE_CHANNELS, all_targets, day_bounds, purge
 
 LOG = logging.getLogger("bot.moderation")
 
@@ -52,23 +54,61 @@ class Moderation(commands.Cog):
             LOG.error("Modlog write failed: %s", exc)
 
     # ── purge (from the legacy suite) ──────────────────────────
-    @commands.hybrid_command(name="del", description="Delete the last N messages (1–100).")
+    @commands.hybrid_command(name="del", description="Delete messages using count, date, member and channel filters.")
+    @app_commands.describe(
+        number="Maximum matching messages across all chosen channels (1–100)",
+        date="YYYY-MM-DD, today, yesterday, 2 days ago, today last week, or a Discord timestamp",
+        member="Only delete messages from this member",
+        channel="First channel (defaults to the current channel)",
+        channel2="Optional second channel", channel3="Optional third channel",
+        all_channels="Search all accessible channels except the Bureau category",
+    )
+    @commands.guild_only()
     @mod_perms(manage_messages=True)
     @commands.cooldown(1, 3, commands.BucketType.user)
-    async def delete_messages(self, ctx, number: int):
-        """Delete the last N messages in this channel plus the command itself."""
-        if not isinstance(ctx.channel, discord.TextChannel):
-            await ctx.send("This command can only be used in text channels.")
+    async def delete_messages(self, ctx, number: Optional[int] = None, date: Optional[str] = None,
+                              member: Optional[discord.Member] = None,
+                              channel: Optional[discord.TextChannel | discord.VoiceChannel | discord.StageChannel | discord.Thread] = None,
+                              channel2: Optional[discord.TextChannel | discord.VoiceChannel | discord.StageChannel | discord.Thread] = None,
+                              channel3: Optional[discord.TextChannel | discord.VoiceChannel | discord.StageChannel | discord.Thread] = None,
+                              all_channels: bool = False):
+        """Delete matching messages in selected server channel chats."""
+        if number is None and date is None and member is None:
+            await ctx.send("Provide a number, date, or member filter.", ephemeral=True)
             return
-
-        number = max(1, min(number, 100))
-        try:
-            deleted = await ctx.channel.purge(limit=number, before=ctx.message)
+        if number is not None and not 1 <= number <= 100:
+            await ctx.send("The number must be between 1 and 100.")
+            return
+        start = end = None
+        if all_channels and (channel or channel2 or channel3):
+            await ctx.send("Choose specific channels or all channels, not both.", ephemeral=True)
+            return
+        if date:
             try:
-                await ctx.message.delete()
-            except discord.HTTPException:
-                pass
-            await ctx.send(f"Deleted {len(deleted)} message(s) in #{ctx.channel.name}.", delete_after=3)
+                start, end = day_bounds(date)
+            except (ValueError, OverflowError, OSError):
+                await ctx.send("Use YYYY-MM-DD, today, yesterday, N days ago, today last week, or a Discord timestamp.", ephemeral=True)
+                return
+        try:
+            if ctx.interaction:
+                await ctx.defer(ephemeral=True)
+            command_message = ctx.message if not ctx.interaction else None
+            failures = 0
+            if all_channels:
+                targets, failures = await all_targets(ctx.guild, ctx.author)
+            else:
+                targets = [c for c in (channel, channel2, channel3) if c]
+                targets = list({c.id: c for c in targets}.values()) or [ctx.channel]
+            deleted, skipped, failed = await purge(
+                targets, ctx.author, ctx.guild.me, number, start, end, member, command_message,
+            )
+            if command_message:
+                try:
+                    await command_message.delete()
+                except discord.HTTPException:
+                    pass
+            await ctx.send(f"Deleted {deleted} message(s). Skipped {skipped} channel(s) due to permissions; "
+                           f"{failed + failures} operation(s) failed.", ephemeral=True)
         except discord.Forbidden:
             await ctx.send("I don't have permission to delete messages here.", delete_after=5)
         except discord.HTTPException as exc:
@@ -116,7 +156,17 @@ class Moderation(commands.Cog):
             except discord.HTTPException as exc:
                 await interaction.followup.send(f"⚠️ Ban failed: {exc}", ephemeral=True)
                 return
+            try:
+                await member.send("You have been banned from the Robotics Club server.")
+                dm_failed = False
+            except discord.HTTPException as exc:
+                LOG.info("Could not send ban notice to %s: %s", member.id, exc)
+                dm_failed = True
             await interaction.followup.send(f"🔨 Banned **{member.display_name}** — {reason}")
+            if dm_failed:
+                await interaction.followup.send(
+                    "The ban succeeded, but I couldn't send the user a private notice.",
+                    ephemeral=True)
             await self._log(ctx, "ban", member, reason)
 
         view = ConfirmView(do_ban, user=ctx.author)
@@ -185,7 +235,83 @@ class Moderation(commands.Cog):
     @mod_perms(moderate_members=True)
     
     async def unmute(self, ctx, member: discord.Member, *, reason: str = "Mute lifted"):
-        await self._remove_timeout(ctx, member, reason, "unmute", "Unmuted")
+        await self._remove_timeout(ctx, member, reason, "unmute", "Unmute lifted")
+
+    # ── voice moves ────────────────────────────────────────────
+    def _can_reach(self, ctx, member: discord.Member) -> bool:
+        """Hierarchy guard: never move someone ranked at or above the invoker."""
+        return (member == ctx.author or is_bot_admin(ctx.author)
+                or member.top_role < ctx.author.top_role)
+
+    async def _move_one(self, ctx, member: discord.Member,
+                        channel: discord.VoiceChannel) -> bool:
+        """Move a single connected member into `channel`; False when refused."""
+        if member == self.bot.user:
+            await ctx.send("I'm staying right here. 🤖")
+            return False
+        if not self._can_reach(ctx, member):
+            await ctx.send(f"⛔ **{member.display_name}** is ranked at or above you.")
+            return False
+        if member.voice is None:
+            await ctx.send(f"⚠️ **{member.display_name}** isn't in a voice channel.")
+            return False
+        try:
+            await member.move_to(channel, reason=f"move by {ctx.author.name}")
+            return True
+        except discord.Forbidden:
+            await ctx.send("⛔ I need *Move Members* in both the source and "
+                           "destination voice channels.")
+            return False
+
+    @commands.hybrid_command(name="move",
+                             description="Move a member into another voice channel.")
+    @commands.guild_only()
+    @require_move_perms()
+    async def move(self, ctx, member: discord.Member, channel: discord.VoiceChannel):
+        """Move one connected member: tag them, then the destination channel."""
+        if member.voice and member.voice.channel.id == channel.id:
+            await ctx.send(f"ℹ️ **{member.display_name}** is already in {channel.name}.")
+            return
+        if await self._move_one(ctx, member, channel):
+            await ctx.send(f"📻 Moved **{member.display_name}** → **{channel.name}**.")
+            await self._log(ctx, "move", member, f"→ {channel.name}")
+
+    @commands.hybrid_command(name="massmove",
+                             description="Move everyone from one voice channel to another.")
+    @commands.guild_only()
+    @require_move_perms()
+    async def massmove(self, ctx, to_channel: discord.VoiceChannel,
+                       from_channel: discord.VoiceChannel = None):
+        """Move a whole voice channel: `!massmove <dest> [source]`.
+
+        The source defaults to the channel you are currently in. Music and
+        other bot clients are deliberately left behind so playback survives.
+        """
+        source = from_channel or (ctx.author.voice.channel if ctx.author.voice else None)
+        if source is None:
+            await ctx.send("⚠️ Join a voice channel or pass the source one: "
+                           "`!massmove <dest> <source>`.")
+            return
+        me = source.guild.me
+        for c in (source, to_channel):
+            if not c.permissions_for(me).move_members:
+                await ctx.send(f"⛔ I don't have *Move Members* in <#{c.id}>.")
+                return
+        if source.id == to_channel.id:
+            await ctx.send("ℹ️ Those are the same channel — nothing to move.")
+            return
+        targets = [m for m in source.members if not m.bot]
+        moved = skipped = 0
+        for member in targets:
+            if await self._move_one(ctx, member, to_channel):
+                moved += 1
+            else:
+                skipped += 1
+        label = f"**{source.name} → {to_channel.name}**"
+        suffix = f" ({skipped} skipped)" if skipped else ""
+        await ctx.send(f"📻 Moved **{moved}** member(s) — {label}{suffix}")
+        if moved:
+            await self._log(ctx, "massmove", ctx.author, f"{source.name} → {to_channel.name}")
 
     # ── warn ───────────────────────────────────────────────────
     @commands.hybrid_command(name="warn", description="Warn a member (recorded in the modlog).")

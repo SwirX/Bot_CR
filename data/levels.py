@@ -25,3 +25,10 @@ def xp_progress(xp: int) -> tuple[int, int, int]:
     xp = max(0, int(xp or 0))
     level = level_from_xp(xp)
     return level, xp - xp_for_level(level), xp_for_level(level + 1) - xp_for_level(level)
+
+
+def progress_towards_next_level(xp: int) -> tuple[int, int]:
+    """Return (xp into current level, xp needed to advance to next level)."""
+    _, curr, needed = xp_progress(xp)
+    return curr, needed
+

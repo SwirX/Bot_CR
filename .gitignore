@@ -2,6 +2,8 @@
 .env
 .env.bak-*
 .restart-ack.json
+data/backups/
+
 
 # YouTube login cookies (exported session — treat like a password)
 cookies.txt
@@ -13,7 +15,12 @@ __pycache__/
 
 # Virtual environments
 .venv/
+.venv-local/
 venv/
+
+# Node
+node_modules/
+package-lock.json
 
 # IDE
 .idea/

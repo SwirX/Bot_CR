@@ -1,7 +1,7 @@
 """Pays Discord (hub) XP for Minecraft gameplay.
 
 The game is the thing that should be worth playing, so active play in
-RoboticsCMC mints hub XP at ``config.MC_XP_RATIO`` per point of gameplay XP.
+Robotics Club mints hub XP at ``config.MC_XP_RATIO`` per point of gameplay XP.
 Gameplay XP is awarded by the server at 1 point per 30s of *active* play and
 stops at its own daily-active cap, so it is already a proxy for real
 engagement — it cannot be farmed by idling in a renderer's tab.

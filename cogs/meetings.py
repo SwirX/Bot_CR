@@ -29,6 +29,8 @@ from discord.ext import commands
 
 import config
 from cogs import _meetings as meetlib
+from cogs import _voice_mute
+from cogs._meeting_delete import DeleteMeetingView
 from cogs._perms import (
     is_bot_developer,
     is_cell_chief,
@@ -580,8 +582,8 @@ class Meetings(commands.Cog):
                 continue
             ctx = _MeetingSystemContext(guild, organizer, channel,
                                         created_channel_id=channel.id)
-            await self.meeting_start.callback(
-                self, ctx, channel, audience=item["audience"],
+            await self._start_meeting(
+                ctx, channel, audience=item["audience"],
                 minutes=item["minutes"], role=role)
             live = await self._live_meeting_for_channel(channel.id)
             if live is not None:
@@ -634,13 +636,16 @@ class Meetings(commands.Cog):
             await channel.connect()
 
     async def _invite_audience(self, channel: discord.VoiceChannel,
-                               audience: list[discord.Member]) -> None:
+                               audience: list[discord.Member],
+                               message: str | None = None) -> None:
+        invitation = ((message.strip() + "\n\n") if message else "Meeting started.\n")
+        invitation += (f"Join here: https://discord.com/channels/"
+                       f"{channel.guild.id}/{channel.id}")
         for member in audience:
             if not hasattr(member, "send"):
                 continue
             try:
-                await member.send(f"Meeting started: {channel.mention}. Join here: "
-                                  f"https://discord.com/channels/{channel.guild.id}/{channel.id}")
+                await member.send(invitation, allowed_mentions=discord.AllowedMentions.none())
             except (discord.Forbidden, discord.HTTPException):
                 LOG.info("Meetings: DM unavailable for %s", member.id)
 
@@ -779,9 +784,12 @@ class Meetings(commands.Cog):
                 "                         blank and the bot makes one, and pick\n"
                 "                         the audience from the dropdown\n"
                 "`/meeting end` — end the running meeting\n"
+                "`/meeting servermute` — mute a voice channel, optionally excluding someone\n"
+                "`/meeting undomute` — undo the last server-mute batch\n"
                 "`/meeting schedule` — set a start time with timezone\n"
                 "`/meeting cancel` — remove a scheduled meeting\n"
                 "`/meeting list` — browse past meetings\n"
+                "`/meeting delete` — delete a finished meeting\n"
                 "`/meeting last` — stats for the most recent meeting\n"
                 "`/meeting lock` / `/meeting unlock` — manage the lockout\n"
                 "\n**Private voice rooms**\n"
@@ -789,6 +797,24 @@ class Meetings(commands.Cog):
                 "pick who gets in\n"
                 "`/meeting endroom` — end your room early"
             )
+
+    @meeting.command(name="servermute", description="Server-mute everyone in a voice channel.")
+    @app_commands.describe(channel="Voice channel; defaults to the one you joined",
+                           exclude="Member to leave unmuted, such as the presenter")
+    @commands.guild_only()
+    async def meeting_servermute(self, ctx, channel: discord.VoiceChannel | None = None,
+                                 exclude: discord.Member | None = None):
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            await ctx.interaction.response.defer(ephemeral=True)
+        await _voice_mute.mute_all(ctx, channel, exclude)
+
+    @meeting.command(name="undomute", description="Undo the most recent server-mute batch.")
+    @app_commands.describe(channel="Original voice channel; defaults to the one you joined")
+    @commands.guild_only()
+    async def meeting_undomute(self, ctx, channel: discord.VoiceChannel | None = None):
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            await ctx.interaction.response.defer(ephemeral=True)
+        await _voice_mute.undo_mute(ctx, channel)
 
     # ── tracked-meeting helpers ─────────────────────────────────────
     async def _sessions(self, meeting_id: str) -> list[dict]:
@@ -899,7 +925,7 @@ class Meetings(commands.Cog):
                           member_id, exc)
         return True, None
 
-    async def _make_meeting_channel(self, ctx, scope: str) -> discord.VoiceChannel | None:
+    async def _make_meeting_channel(self, ctx, scope: str, name: str | None = None) -> discord.VoiceChannel | None:
         """Create the meeting's own voice channel, or ``None`` after explaining.
 
         The guild's dedicated Team Meeting category keeps private rooms out of
@@ -910,7 +936,7 @@ class Meetings(commands.Cog):
         error path; every failure here is a Discord-side one worth reporting in
         the user's language rather than a traceback.
         """
-        name = meetlib.meeting_channel_name(scope)
+        name = name or meetlib.meeting_channel_name(scope)
         kwargs: dict = {"name": name, "reason": f"Meeting room for {scope}",
                         "overwrites": {
                             ctx.guild.default_role: discord.PermissionOverwrite(
@@ -968,7 +994,7 @@ class Meetings(commands.Cog):
         plan = "\n".join([
             f"**Custom** audience for {ctx.author.mention}.",
             f"Planned length: **{minutes} min**." if minutes else "",
-            "Pick who this meeting is for. Only they will be able to join, and "
+            "Use **Search members** to find people by name or ID. Pick who this meeting is for. Only they will be able to join, and "
             "nobody is added by virtue of their roles.",
         ])
         view = MemberPickerView(
@@ -1284,19 +1310,26 @@ class Meetings(commands.Cog):
         await self._remove_schedule(item)
         await ctx.send("Scheduled meeting cancelled.", ephemeral=True)
 
-    @meeting.command(
-        name="start",
-        description=("Start a tracked meeting. Pick a voice channel to scope, "
-                     "or leave it blank and the bot makes one."))
-    @app_commands.describe(also="One extra member; use Custom to pick several")
+    @meeting.command(name="start", description="Start attendance tracking now.")
+    @app_commands.describe(channel="Optional voice channel; leave blank to create one",
+                           audience="Optional audience; defaults to everyone or your cell",
+                           name="Name for a newly created voice channel",
+                           message="Optional message sent privately with the meeting link")
     @commands.guild_only()
     @require_meeting_creator()
     @commands.bot_has_permissions(manage_channels=True, manage_roles=True)
     async def meeting_start(self, ctx, channel: discord.VoiceChannel = None, *,
-                            audience: str | None = None,
-                            minutes: int | None = None,
-                            also: discord.Member | None = None,
-                            role: discord.Role | None = None):
+                            audience: str | None = None, name: str | None = None,
+                            message: str | None = None):
+        await self._start_meeting(ctx, channel, audience=audience, name=name, message=message)
+
+    async def _start_meeting(self, ctx, channel: discord.VoiceChannel = None, *,
+                             audience: str | None = None,
+                             minutes: int | None = None,
+                             also: discord.Member | None = None,
+                             role: discord.Role | None = None,
+                             name: str | None = None,
+                             message: str | None = None):
         """Start a meeting and track who attends.
 
         **channel** is optional. Pick an existing voice channel to scope it to
@@ -1318,12 +1351,26 @@ class Meetings(commands.Cog):
         can show planned vs actual. `also` adds one member who does not qualify
         for a wider audience. Use **Custom** to pick several members.
         """
+        if name is not None:
+            name = name.strip()
+            if not name or len(name) > 100:
+                await ctx.send("The channel name must contain 1 to 100 characters.", ephemeral=True)
+                return
+            if channel is not None:
+                await ctx.send("Use `name` when creating a channel; leave `channel` empty.", ephemeral=True)
+                return
         scope = ("my_cell" if is_cell_chief(ctx.author) and not is_meeting_admin(ctx.author)
                  else "all") if audience is None else meetlib.normalise_scope(audience)
         if scope is None:
             await ctx.send(
                 f"❓ Unknown audience `{audience}`. Pick one of: "
                 + ", ".join(f"`{c}`" for c in meetlib.SCOPE_CHOICES) + ".")
+            return
+        if message is not None and len(message.strip()) > 1800:
+            await ctx.send("The invitation message must be at most 1800 characters.", ephemeral=True)
+            return
+        if scope == "new_members" and ctx.guild.get_role(config.ROLE_NEW_MEMBER_ID) is None:
+            await ctx.send("The New Member role is missing; cannot start this meeting.", ephemeral=True)
             return
         if minutes is not None and not 1 <= minutes <= 24 * 60:
             await ctx.send("❌ `minutes` must be between 1 and 1440.")
@@ -1415,7 +1462,8 @@ class Meetings(commands.Cog):
                 return
 
             if channel is None:
-                channel = await self._make_meeting_channel(ctx, scope)
+                channel = (await self._make_meeting_channel(ctx, scope, name)
+                           if name else await self._make_meeting_channel(ctx, scope))
                 if channel is None:
                     return  # the helper already explained itself
                 created = True
@@ -1449,6 +1497,18 @@ class Meetings(commands.Cog):
                 await self._discard_channel(channel)
             return
 
+        if scope == "new_members" and ctx.author.id not in {member.id for member in audience_members}:
+            extras.append(ctx.author)
+        if scope == "new_members":
+            existing_ids = {target.id for target in channel.overwrites}
+            needed_ids = {member.id for member in audience_members + extras}
+            needed_ids.update((ctx.guild.default_role.id, ctx.guild.me.id))
+            if len(existing_ids | needed_ids) > 100:
+                if created:
+                    await self._discard_channel(channel)
+                await ctx.send("This audience exceeds Discord's channel permission limit; use a smaller custom audience.", ephemeral=True)
+                return
+
         async with ctx.typing():
             # A channel the bot just made has no prior state to restore, so its
             # snapshot is empty *and* flagged. The flag is what stops
@@ -1461,7 +1521,7 @@ class Meetings(commands.Cog):
             written: set[str] = set()
             try:
                 meeting_id = await store.create_meeting({
-                    "title": f"{meetlib.scope_label(scope)} meeting",
+                    "title": name or f"{meetlib.scope_label(scope)} meeting",
                     "channel_id": str(channel.id),
                     "channel_name": channel.name,
                     "scope": scope,
@@ -1530,6 +1590,7 @@ class Meetings(commands.Cog):
                          f"`/meeting end`. Attendance ID: `{meeting_id}`")
         else:
             lines.append(f"Attendance ID: `{meeting_id}`")
+        lines.append("Use `/meeting lock` to stop late arrivals, `/meeting last` for attendance, and `/meeting end` when finished.")
         await ctx.send("\n".join(lines))
         try:
             await self._claim_voice(channel)
@@ -1540,7 +1601,7 @@ class Meetings(commands.Cog):
             if not occupant.bot:
                 await self._record_join({"id": meeting_id, "scope": scope,
                                          "granted": [], "title": "Meeting"}, occupant)
-        await self._invite_audience(channel, audience_members)
+        await self._invite_audience(channel, audience_members, message)
         self._watch_empty(channel)
 
     @meeting_start.autocomplete("audience")
@@ -1554,6 +1615,9 @@ class Meetings(commands.Cog):
     @require_meeting_creator()
     async def meeting_end(self, ctx):
         """End the running meeting, restore the channel, keep the attendance."""
+        interaction = getattr(ctx, "interaction", None)
+        if interaction and not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         meeting = await self._live_meeting()
         if meeting is None:
             await ctx.send("⏳ No meeting is running right now.")
@@ -1622,6 +1686,7 @@ class Meetings(commands.Cog):
                    *(meeting.get("granted") or [])}
         if channel is not None:
             granted |= {str(ctx.guild.default_role.id), str(ctx.guild.me.id)}
+
         decision = meetlib.end_plan(snapshot, channel_exists=channel is not None,
                                     granted=set(granted))
         if decision["problem"]:
@@ -1668,94 +1733,88 @@ class Meetings(commands.Cog):
         header += "\nRun `/meeting last` for the full report."
         await ctx.send(header)
 
-    @meeting.command(
-        name="lock",
-        description=("Lock the running meeting: anyone who has already left "
-                     "cannot rejoin until an admin unlocks them."))
+    @meeting.command(name="lock", description="Stop late arrivals joining the current meeting.")
     @commands.guild_only()
-    @require_meeting_admin()
+    @require_meeting_creator()
     async def meeting_lock(self, ctx):
-        """Deny rejoin to everyone who has left the meeting channel.
-
-        Only members who entered *and* left are locked out — they have an
-        attendance row with a ``left_at``. Anyone still in the channel (the
-        current attendees) and anyone who never joined at all are untouched.
-
-        The lock is implemented as a per-member ``connect`` deny (not a new
-        role) so it applies to exactly the people who left and evaporates
-        cleanly at ``/meeting end`` when their overwrite is deleted.
-        """
         meeting = await self._live_meeting()
         if meeting is None:
-            await ctx.send("⏳ No meeting is running right now.")
+            await ctx.send("No meeting is running right now.", ephemeral=True)
             return
-        channel = (self._find_channel(int(meeting["channel_id"]))
-                   if meeting["channel_id"] else None)
+        if not is_meeting_admin(ctx.author) and str(ctx.author.id) != str(meeting.get("created_by")):
+            await ctx.send("Only the organizer or bureau can lock this meeting.", ephemeral=True)
+            return
+        channel = self._find_channel(int(meeting["channel_id"])) if meeting.get("channel_id") else None
         if channel is None:
-            await ctx.send("❌ The meeting channel is gone; can't lock it.")
+            await ctx.send("The meeting channel no longer exists.", ephemeral=True)
             return
-
+        interaction = getattr(ctx, "interaction", None)
+        if interaction and not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
         try:
             sessions = await store.list_meeting_sessions(meeting["id"])
         except StoreError as exc:
-            LOG.error("Meetings: lock could not read attendance: %s", exc)
-            await ctx.send(f"⚠️ Couldn't read the attendance log: {exc}")
+            await ctx.send(f"Could not read attendance; the meeting was not locked: {exc}", ephemeral=True)
             return
-
-        targets = meetlib.lock_targets(sessions, granted=meeting["granted"])
-        if not targets:
-            anyone_left = any(s["left_at"] for s in sessions)
-            hint = (" — nobody has left the meeting yet, so there is nothing "
-                    "to lock") if not anyone_left else \
-                   " — everyone who left is still in the channel or was readmitted"
-            await ctx.send(f"🔓 Nothing to lock{hint}.")
+        attendee_ids = {str(row["discord_user"]) for row in sessions if row.get("discord_user")}
+        attendee_ids.update(str(member.id) for member in channel.members if not member.bot)
+        attendees = [ctx.guild.get_member(int(uid)) for uid in attendee_ids]
+        attendees = [member for member in attendees if member is not None]
+        overwrites = dict(channel.overwrites)
+        new_overwrites = sum(member not in overwrites for member in attendees)
+        if len(overwrites) + new_overwrites + (ctx.guild.default_role not in overwrites) > 100:
+            await ctx.send("Cannot lock while allowing everyone to reconnect: Discord's channel permission limit would be exceeded.", ephemeral=True)
             return
-        if len(targets) > config.MEETING_MAX_LOCKED_OUT:
-            await ctx.send(
-                f"❌ {len(targets)} members have left — that exceeds the "
-                f"{config.MEETING_MAX_LOCKED_OUT} lockout cap (Discord allows "
-                f"100 overwrites per channel).")
+        expected = {str(uid) for uid in (meeting.get("expected") or []) + (meeting.get("visitors") or [])}
+        try:
+            for member in attendees:
+                if str(member.id) not in expected:
+                    await store.grant_meeting_reentry(meeting["id"], member.id)
+            await store.set_meeting_locked(meeting["id"], True)
+        except StoreError as exc:
+            await ctx.send(f"Could not save the lock: {exc}", ephemeral=True)
             return
-
-        locked, failed = [], []
-        async with ctx.typing():
-            for uid in targets:
-                member = ctx.guild.get_member(int(uid))
-                if member is None:
-                    # Left the server; no overwrite to write.
-                    continue
-                try:
-                    await meetlib.deny_member(
-                        channel, member, reason="Meeting lockout")
-                    locked.append(uid)
-                except (discord.NotFound, discord.Forbidden,
-                        discord.HTTPException) as exc:
-                    failed.append(f"{member.display_name} ({exc.__class__.__name__})")
-
-        if locked:
+        failures = []
+        overwrites.setdefault(ctx.guild.default_role, discord.PermissionOverwrite())
+        for target, overwrite in overwrites.items():
+            if target == ctx.guild.me:
+                continue
+            if target != ctx.guild.default_role and overwrite.connect is not True:
+                continue
+            overwrite.connect = False
             try:
-                await store.set_meeting_locked(meeting["id"], True)
-            except StoreError as exc:
-                LOG.error("Meetings: lock flag not saved: %s", exc)
-        names = ", ".join(f"<@{uid}>" for uid in locked[:10])
-        more = f" (+{len(locked) - 10} more)" if len(locked) > 10 else ""
-        msg = (f"🔒 Locked the meeting — {len(locked)} member(s) that left can no "
-               f"longer rejoin: {names}{more}.")
-        if failed:
-            msg += f"\n⚠️ Couldn't lock: {', '.join(failed[:5])}"
-        msg += "\nUse `/meeting unlock @member` to let anyone back in."
-        await ctx.send(msg)
+                await channel.set_permissions(target, overwrite=overwrite, reason="Meeting locked to late arrivals")
+            except discord.HTTPException as exc:
+                failures.append(str(target))
+                LOG.warning("Meetings: lock failed for %s: %s", target, exc)
+        for member in attendees:
+            overwrite = channel.overwrites_for(member)
+            overwrite.connect = True
+            try:
+                await channel.set_permissions(member, overwrite=overwrite, reason="Allow meeting attendee to reconnect")
+            except discord.HTTPException as exc:
+                failures.append(str(member))
+                LOG.warning("Meetings: reconnect grant failed for %s: %s", member, exc)
+        if failures:
+            await ctx.send("Lock incomplete; some permissions could not be changed. "
+                           "Check the channel permissions before relying on it.", ephemeral=True)
+        else:
+            await ctx.send("Meeting locked. Previous attendees can reconnect; first-time arrivals cannot join. "
+                           "Use `/meeting unlock` to admit one member.", ephemeral=True)
 
     @meeting.command(
         name="unlock",
         description="Let a member back into a locked meeting.")
     @commands.guild_only()
-    @require_meeting_admin()
+    @require_meeting_creator()
     async def meeting_unlock(self, ctx, member: discord.Member):
         """Clear one member's lockout so they can rejoin the running meeting."""
         meeting = await self._live_meeting()
         if meeting is None:
             await ctx.send("⏳ No meeting is running right now.")
+            return
+        if not is_meeting_admin(ctx.author) and str(ctx.author.id) != str(meeting.get("created_by")):
+            await ctx.send("Only the organizer or bureau can admit members.", ephemeral=True)
             return
         channel = (self._find_channel(int(meeting["channel_id"]))
                    if meeting["channel_id"] else None)
@@ -1795,6 +1854,44 @@ class Meetings(commands.Cog):
         await ctx.send(
             f"✅ {member.mention} can rejoin. They're recorded as readmitted "
             f"in the attendance report.")
+
+    @meeting.command(name="delete", description="Delete a finished meeting and its attendance.")
+    @app_commands.describe(meeting="Select a finished meeting")
+    @commands.guild_only()
+    async def meeting_delete(self, ctx, meeting: str):
+        if not is_meeting_report_viewer(ctx.author):
+            await ctx.send("Only bureau and the IT chief can delete meeting records.", ephemeral=True)
+            return
+        interaction = getattr(ctx, "interaction", None)
+        if interaction and not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+        try:
+            record = await store.get_meeting(meeting)
+        except StoreError as exc:
+            await ctx.send(f"Could not find the meeting: {exc}", ephemeral=True)
+            return
+        if not record:
+            await ctx.send("Meeting not found. Select one from the dropdown.", ephemeral=True)
+        elif record.get("live"):
+            await ctx.send("End the meeting before deleting it.", ephemeral=True)
+        else:
+            await ctx.send(f"Delete **{record.get('title') or 'Meeting'}** "
+                           f"({meetlib.friendly_time(record.get('started_at'))}) and all its attendance?",
+                           view=DeleteMeetingView(record, ctx.author.id), ephemeral=True)
+
+    @meeting_delete.autocomplete("meeting")
+    async def _delete_meeting_choices(self, interaction: discord.Interaction, current: str):
+        if not is_meeting_report_viewer(interaction.user):
+            return []
+        try:
+            records = await store.list_meetings(25, live=False)
+        except StoreError:
+            return []
+        needle = current.casefold()
+        return [app_commands.Choice(
+            name=f"{record.get('title') or 'Meeting'} · {meetlib.friendly_time(record.get('started_at'))}"[:100],
+            value=str(record["id"])) for record in records
+            if needle in (record.get("title") or "Meeting").casefold() or needle in str(record["id"]).casefold()]
 
     @meeting.command(
         name="last",

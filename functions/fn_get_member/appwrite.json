@@ -1,0 +1,19 @@
+{
+  "$id": "fn_get_member",
+  "name": "Read-Only Member Lookup",
+  "runtime": "python-3.11",
+  "execute": [
+    "users"
+  ],
+  "events": [],
+  "schedule": "",
+  "timeout": 15,
+  "enabled": true,
+  "logging": true,
+  "entrypoint": "main.py",
+  "commands": "pip install -r requirements.txt",
+  "scopes": [
+    "databases.read",
+    "rows.read"
+  ]
+}

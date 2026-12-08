@@ -55,7 +55,14 @@ def home():
     return f"Bot is running! 24/7 (ready since {ready:.0f})", 200
 
 
+@app.route("/livez")
+def livez():
+    """Liveness probe: 200 as long as the HTTP listener is operational."""
+    return "ok", 200
+
+
 @app.route("/healthz")
+@app.route("/readyz")
 def healthz():
     """Readiness probe: 200 only once the gateway has connected."""
     with _lock:

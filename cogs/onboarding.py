@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -5,11 +6,16 @@ import discord
 from discord.ext import commands
 
 import config
-from data.store import store
-from data.store import StoreError
-from cogs.birthday_tracker import announce_birthday, parse_birthday
+from cogs import _club_ids as ids
+from cogs._verification_panel import ensure_panel
+from cogs._pending_access import restrict_pending, release_pending
+from cogs._gender import normalize_gender
+from cogs._member_identity import member_for_interaction
+from cogs._message_moderation import delete_message
 from cogs._perms import mod_perms
+from cogs.birthday_tracker import announce_birthday, parse_birthday
 from data.names import decursive, has_cursive
+from data.store import StoreError, store
 
 LOG = logging.getLogger("bot.onboarding")
 
@@ -102,73 +108,115 @@ class NameModal(discord.ui.Modal, title="Your real full name"):
 
     full_name = discord.ui.TextInput(
         label="Real full name (as in your ID card)",
-        placeholder="e.g. Yasser El Joundi",
+        placeholder="Ali Bouyakhsass",
         max_length=64,
+    )
+    gender = discord.ui.TextInput(
+        label="Gender / Genre",
+        placeholder="Male / Female or Homme / Femme",
+        max_length=32,
+    )
+    birthday = discord.ui.TextInput(
+        label="Birthday (optional, YYYY-MM-DD)",
+        placeholder="2007-01-13",
+        max_length=10,
+        required=False,
     )
 
     async def on_submit(self, interaction: discord.Interaction):
-        member = interaction.user
         name = self.full_name.value.strip()
         if not name:
-            await interaction.response.send_message("⚠️ Please enter your real full name.", ephemeral=True)
+            await interaction.response.send_message(
+                "⚠️ Please enter your real full name.", ephemeral=True)
+            return
+        gender = normalize_gender(self.gender.value)
+        if gender is None:
+            await interaction.response.send_message(
+                "⚠️ Please reopen the form and enter Male/Female or Homme/Femme.",
+                ephemeral=True)
+            return
+        profile = {"real_name": name, "gender": gender}
+        if self.birthday.value.strip():
+            try:
+                full_date, month_day = parse_birthday(self.birthday.value)
+            except ValueError:
+                await interaction.response.send_message(
+                    "⚠️ Please open the form again and enter a valid birthday as YYYY-MM-DD.",
+                    ephemeral=True)
+                return
+            profile.update({"birthday_full": full_date, "birthday": month_day})
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        member = await member_for_interaction(interaction)
+        if member is None:
+            await interaction.followup.send(
+                "⚠️ I couldn't find you in the club server. Please contact an admin.",
+                ephemeral=True)
+            return
+
+        try:
+            await store.merge_member(member.id, profile)
+        except StoreError as exc:
+            LOG.error("Failed to save onboarding profile for %s: %s", member.id, exc)
+            await interaction.followup.send(
+                "⚠️ I couldn't save your name. Please try again later or contact an admin.",
+                ephemeral=True)
             return
 
         nickname = cursive_nickname(name)
-        nickname_applied = False
-        if nickname:
-            try:
-                await member.edit(nick=nickname, reason="Onboarding: real name → cursive nickname")
-                nickname_applied = True
-            except discord.Forbidden:
-                LOG.warning("Cannot change nickname of %s (permission missing)", member)
-            except discord.HTTPException as exc:
-                LOG.warning("Failed to set nickname for %s: %s", member, exc)
+        try:
+            await member.edit(nick=nickname, reason="Onboarding: real name → cursive nickname")
+        except discord.HTTPException as exc:
+            LOG.warning("Failed to set nickname for %s: %s", member.id, exc)
+            await interaction.followup.send(
+                "⚠️ Your name was saved, but I couldn't change your server nickname. "
+                "Please contact an admin to finish verification.", ephemeral=True)
+            return
 
         # Grant verified roles, drop the temp role.
-        guild = interaction.guild
-        temp_role = discord.utils.get(guild.roles, name=config.ROLE_TEMP)
-        verified_role = discord.utils.get(guild.roles, name=config.ROLE_VERIFIED)
+        guild = member.guild
+        temp_role = guild.get_role(ids.PENDING) or discord.utils.get(guild.roles, name=config.ROLE_TEMP)
+        verified_role = guild.get_role(ids.VERIFIED) or discord.utils.get(guild.roles, name=config.ROLE_VERIFIED)
         member_role = discord.utils.get(guild.roles, name=config.ROLE_MEMBER)
+        new_member_role = guild.get_role(config.ROLE_NEW_MEMBER_ID)
+        gender_id = config.ROLE_MALE_ID if gender == "male" else config.ROLE_FEMALE_ID
+        other_gender_id = config.ROLE_FEMALE_ID if gender == "male" else config.ROLE_MALE_ID
+        gender_role = guild.get_role(gender_id)
+        other_gender_role = guild.get_role(other_gender_id)
+        if not all((verified_role, new_member_role, gender_role)):
+            LOG.error("An onboarding role is missing in guild %s", guild.id)
+            await interaction.followup.send(
+                "⚠️ Your name was saved, but verification is unavailable. Please contact an admin.",
+                ephemeral=True)
+            return
+
         try:
-            role_updates = []
-            if verified_role:
-                role_updates.append(("add", verified_role))
-            if member_role:
-                role_updates.append(("add", member_role))
+            roles = [role for role in (new_member_role, gender_role, member_role)
+                     if role is not None and role not in member.roles]
+            if roles:
+                await member.add_roles(*roles, reason="Onboarding details completed")
+            if other_gender_role and other_gender_role in member.roles:
+                await member.remove_roles(other_gender_role, reason="Onboarding gender selected")
+            if verified_role not in member.roles:
+                await member.add_roles(verified_role, reason="Onboarding verified")
             if temp_role and temp_role in member.roles:
-                role_updates.append(("remove", temp_role))
-            for action, role in role_updates:
-                if action == "add":
-                    await member.add_roles(role, reason="Onboarding verified")
-                else:
-                    await member.remove_roles(role, reason="Verification complete")
-        except discord.Forbidden:
-            LOG.warning("Missing permissions to update roles for %s", member)
+                await member.remove_roles(temp_role, reason="Verification complete")
+        except discord.HTTPException as exc:
+            LOG.warning("Failed to update roles for %s: %s", member, exc)
+            await interaction.followup.send(
+                "⚠️ Your name was saved, but I couldn't finish assigning your roles. "
+                "Please contact an admin.", ephemeral=True)
+            return
 
-        # Persist the verified profile.
+        await interaction.followup.send(
+            f"✅ Verified! Your nickname is now **{nickname}**.", ephemeral=True)
+
         try:
-            await store.merge_member(member.id, {
-                "real_name": name,
-                "display_name": nickname or member.display_name,
-                "verified": True,
-            })
-        except StoreError:
-            LOG.error("Failed to persist onboarding profile for %s", member)
-
-        # Best-effort join: match this Discord user to their club-registry row.
-        try:
-            await store.maybe_auto_link_club_member(member.id, name)
-        except StoreError:
-            LOG.warning("onboarding: auto-link club member failed for %s",
-                        member.id)
-
-        ok_name = nickname or name
-        reply = f"✅ Verified! Your nickname is now **{ok_name}**."
-        if not nickname_applied:
-            reply += "\n(⚠️ I couldn't change your nickname — I need the *Manage Nicknames* permission.)"
-        await interaction.response.send_message(reply, ephemeral=True)
-
-        await self.cog.prompt_birthday(member)
+            await asyncio.wait_for(
+                store.merge_member(member.id, {"display_name": nickname, "verified": True}),
+                timeout=10)
+            await asyncio.wait_for(store.maybe_auto_link_club_member(member.id, name), timeout=10)
+        except (StoreError, TimeoutError) as exc:
+            LOG.warning("onboarding: profile follow-up failed for %s: %s", member.id, exc)
 
 
 # ── Persistent views ────────────────────────────────────────────────────
@@ -203,7 +251,7 @@ class BirthdayModal(discord.ui.Modal, title="Enter Your Birthday"):
         super().__init__()
         self.cog = cog
 
-    date = discord.ui.TextInput(label="Your birthdate", placeholder="e.g. 2004-12-25", max_length=16)
+    date = discord.ui.TextInput(label="Your birthdate", placeholder="2007-01-13", max_length=16)
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
@@ -244,19 +292,41 @@ class Onboarding(commands.Cog):
         self.bot.add_view(StartOnboardingView(self))
         self.bot.add_view(BirthdayPromptView(self))
 
+    @commands.Cog.listener()
+    async def on_ready(self):
+        await ensure_panel(self.bot, lambda: StartOnboardingView(self))
+        guild = self.bot.get_guild(ids.GUILD)
+        if guild:
+            for member in guild.members:
+                if any(role.id == ids.PENDING for role in member.roles):
+                    await restrict_pending(member)
+
+    @commands.Cog.listener()
+    async def on_member_update(self, before, after):
+        if after.guild.id != ids.GUILD or before.roles == after.roles:
+            return
+        was_pending = any(role.id == ids.PENDING for role in before.roles)
+        is_pending = any(role.id == ids.PENDING for role in after.roles)
+        if is_pending:
+            await restrict_pending(after)
+        elif was_pending:
+            await release_pending(after)
+
     # ── join flow ─────────────────────────────────────────────
     @commands.Cog.listener()
     async def on_member_join(self, member):
         if member.bot:
             return
 
-        # 1. Assign the temp role.
-        temp_role = discord.utils.get(member.guild.roles, name=config.ROLE_TEMP)
-        if temp_role:
+        # 1. Assign the pending role.
+        temp_role = member.guild.get_role(ids.PENDING) or discord.utils.get(member.guild.roles, name=config.ROLE_TEMP)
+        if temp_role is None:
+            LOG.warning("Pending onboarding role is missing in guild %s", member.guild.id)
+        else:
             try:
                 await member.add_roles(temp_role, reason="Onboarding: pending verification")
-            except discord.Forbidden:
-                LOG.warning("Cannot assign %r to %s (permission missing)", config.ROLE_TEMP, member)
+            except discord.HTTPException as exc:
+                LOG.warning("Cannot assign pending role to %s: %s", member.id, exc)
 
         # 2. Seed the member record so stats/XP have a doc to attach to.
         try:
@@ -269,18 +339,14 @@ class Onboarding(commands.Cog):
 
         # 3. DM the onboarding button.
         try:
-            await member.send(
-                "👋 Welcome to the Robotics Club server!\n\n"
-                "To finish onboarding, tap the button and enter your **real full name** "
-                "— you'll get a fancy cursive nickname. 🎨",
-                view=StartOnboardingView(self),
-            )
+            from cogs.details_reminder import MESSAGE, reminder_view
+            await member.send(MESSAGE, view=reminder_view(self))
         except discord.Forbidden:
             channel = find_text_channel(member.guild, config.CHANNEL_BOTLOG)
             if channel:
                 await channel.send(
                     f"⚠️ {member.mention} has DMs closed — they can't start onboarding from here. "
-                    "Ask them to open DMs for this server and re-join, or message an admin."
+                    f"They can use <#{ids.VERIFICATION}> to verify instead."
                 )
 
     async def prompt_birthday(self, member: discord.Member):
@@ -322,6 +388,12 @@ class Onboarding(commands.Cog):
         await ctx.send("🛠️ Admin tools — try `/admin namesweep` to backfill real "
                        "names from cursive nicknames and nudge members with "
                        "missing name/birthday.")
+
+    @admin.command(name="deletemessage", description="Delete one message by ID in a channel.")
+    async def admin_delete_message(self, ctx, message_id: str,
+                                   channel: discord.TextChannel | None = None):
+        """Delete one message from this channel or another server text channel."""
+        await delete_message(ctx, message_id, channel)
 
     @admin.command(name="namesweep",
                    description="Backfill real names from cursive nicknames and DM members missing name/birthday.")

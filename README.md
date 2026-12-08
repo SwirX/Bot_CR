@@ -8,12 +8,12 @@ command works as both `!prefix` and `/slash`.
 
 ## ✨ Features
 
-- 🪪 **Real-name onboarding** — new members get a temp role, then a DM button
-  opens a modal to enter their **real full name**. The bot applies a
-  title-cased *cursive* nickname (`𝓨𝓪𝓼𝓼𝓮𝓻 𝓔𝓵 𝓙𝓸𝓾𝓷𝓭𝓲`), grants the verified +
-  member roles, and asks for their birthday. No more reaction-based
-  verification (anyone could have verified or kicked others) — now the member
-  proves it with their real identity.
+- 🪪 **Real-name onboarding** — new members get a temporary role, then a DM button
+  opens a form for their **real full name**, gender in English or French, and optional birthday. The bot saves these,
+  applies a
+  title-cased *cursive* nickname (`𝓨𝓪𝓼𝓼𝓮𝓻 𝓔𝓵 𝓙𝓸𝓾𝓷𝓭𝓲`), grants the New Member, gender,
+  verified and member roles, and removes the temporary role. No more reaction-based
+  verification (anyone could have verified or kicked others).
 - 🎂 **Birthday tracker** — birthdays are stored per member in Appwrite and
   announced in the announcements channel on the day (plus an immediate
   announcement if you set a birthday that *is* today).
@@ -37,8 +37,10 @@ command works as both `!prefix` and `/slash`.
   refreshed every `DASHBOARD_REFRESH_SECONDS` (default 60 s). No more
   full-channel history scans.
 - 🛡️ **Moderation** — `/kick`, `/ban`, `/unban`, `/timeout`, `/untimeout`,
-  `/mute`, `/unmute`, `/warn`, `/modlog`, and `/del`. Every action is recorded
-  in the Appwrite modlog with the moderator, target, reason and timestamp.
+  `/mute`, `/unmute`, `/warn`, `/modlog`, `/del`, plus `/move` and `/massmove`
+  for voice (bureau offices + IT Lead + bot operator only). Every action is
+  recorded in the Appwrite modlog with the moderator, target, reason and
+  timestamp.
 - 🔑 **Bot-staff override** — the Archon, bot-developer and bot-admin roles
   (config `ROLE_ARCHON` / `ROLE_BOT_DEVELOPER` / `ROLE_BOT_ADMIN`) can run
   every staff command without needing the guild permissions, exactly like the
@@ -126,7 +128,10 @@ command works as both `!prefix` and `/slash`.
 - 🔬 **Robotics fun** — `/robot` telemetry readout and a multiple-choice
   `/quiz` (engineering + robotics questions).
 - 🛡️ **Channel controls** — `/slowmode`, `/lock`, `/unlock`.
-- 👋 **Welcome & goodbye**, 📜 **rules board**, and 🎲 **fun commands**
+- 👋 **Welcome & goodbye**, 📜 **rules board** (posted once into
+  `CHANNEL_RULES`; on every boot the bot reuses the existing post when it is
+  already current, edits it in place when the text changed, and sweeps stray
+  duplicates), and 🎲 **fun commands**
   (8ball, coinflip, dice, slap, hug, joke, fact, compliment, rps, ship,
   choose, reverse, clap, roast, quote, website).
 
@@ -161,6 +166,8 @@ Moderation & Rules, Server Ops), with General front and centre.
 | `8ball`, `coinflip`, `dice`, `joke`, `fact`, `compliment` | everyone | Fun 🎲 |
 | `slap <member>`, `hug <member>` | everyone | Social fun |
 | `del <n>` | staff | Bulk-delete up to 100 messages |
+| `admin deletemessage <message_id> [channel]` | bot staff or channel moderators | Delete one message by ID, in the current or selected channel |
+| `!detailsreminder` | bot admins | Privately remind pending members in Darija using Latin and Arabic script |
 | `warn <member> [reason]` | staff | Record a warning + modlog entry |
 | `timeout <member> <min> [reason]`, `untimeout` | staff | Timeouts |
 | `mute <member> [min]`, `unmute` | staff | Mute via Discord timeout |
@@ -168,6 +175,8 @@ Moderation & Rules, Server Ops), with General front and centre.
 | `ban <member> [reason]`, `unban <id>` | staff | Ban / unban |
 | `fixname <member>` | staff | Re-apply cursive nickname |
 | `modlog [limit]` | staff | Recent moderation actions |
+| `move <member> <vc>` | bureau + IT Lead + bot operator | Move one connected member into a voice channel |
+| `massmove <vc> [source-vc]` | bureau + IT Lead + bot operator | Move everyone (bots excepted) from one voice channel to another; musical bots stay behind |
 | `addrole <role> <@members...>` | staff | Give a role |
 | `removerole <role> <@members...>` | staff | Take a role away |
 | `setlead <role> <@members...>` | staff | Replace leadership holders (Lead/VP/President) |
@@ -348,7 +357,7 @@ before playing.
 
 ## ⛏️ Minecraft server bridge (`/minecraft`)
 
-The club's Minecraft server (Robotics CMC) is managed through **Pterodactyl's
+The club's Minecraft server (Robotics Club) is managed through **Pterodactyl's
 Client API** — no Minecraft plugins required:
 
 - `/minecraft` — opens the **interactive Minecraft hub**: the join
@@ -662,7 +671,7 @@ cogs/                     one file per feature; auto-discovered
   engagement.py           XP & levels, daily challenges, level-reward roles
   reminders.py            Appwrite-persisted /remind me DM scheduler
   fun.py                  lighthearted commands (+ robot status, quiz, account-age flex)
-  moderation.py           kick/ban/timeout/warn + modlog + lock/slowmode/unlock
+  moderation.py           kick/ban/timeout/warn + move/massmove (voice) + modlog + lock/slowmode/unlock
   welcome.py / goodbye.py join / leave messages
   rules.py                rules board
   general.py              hello / ping / custom help
@@ -753,3 +762,30 @@ A huge thanks to the amazing folks who helped bring **Bot_CR** to life! 👏✨
 
 This project is open-source and licensed under the MIT License.
 Feel free to fork it, contribute, and make it your own! 🔄📜
+
+---
+
+## Web dashboard / control center (`cr2.alibks.dev`)
+
+CR2 includes an integrated web dashboard (aiohttp, running inside the bot process) for staff/admin control and visibility.
+
+**Features (v1)**
+- Discord OAuth2 login, restricted to bot staff/admins (deny-by-default).
+- Members view: verified / pending / unverified status (derived from verified role + store), search/filter, key identity/stats.
+- Server explorer: categories/channels/roles, per-channel permission view (overwrites, who can view/send/connect).
+- On-demand channel message viewer (loaded only when requested, cached with TTL; not auto-scraped).
+- Send messages as the bot to channels (with mention/tag support and allowed-mentions control) or DMs.
+- Send predefined action buttons (e.g. verification/onboarding info request via existing onboarding flow), extensible.
+- Dashboard action audit log and `/healthz`.
+
+**Setup**
+1. Create/configure a Discord OAuth2 application and add redirect URI: `https://cr2.alibks.dev/auth/callback` (or your `DASHBOARD_BASE_URL` + `/auth/callback`).
+2. Set env vars (see `.env.example`): `DASHBOARD_ENABLED`, `DASHBOARD_HOST`, `DASHBOARD_PORT`, `DASHBOARD_BASE_URL`, `DISCORD_OAUTH_CLIENT_ID`, `DISCORD_OAUTH_CLIENT_SECRET`, `DASHBOARD_SESSION_SECRET`.
+3. Staff access is granted to bot admins/operators/staff as resolved by bot config/perms (`BOT_ADMIN_USER_IDS`, staff roles, guild admin) in the configured `GUILD_ID`.
+4. Run behind HTTPS reverse proxy (nginx) to the local dashboard port. Do not expose the dashboard port publicly without auth/proxy.
+
+**Deployment notes (OCI/alibks pattern)**
+- DNS: `cr2.alibks.dev` A record via Cloudflare API (token from server `cloudflare.ini`).
+- TLS: certbot DNS-Cloudflare (`/etc/letsencrypt/live/cr2.alibks.dev/`).
+- Nginx: isolated site in `/etc/nginx/sites-enabled/cr2.alibks.dev` proxying to `127.0.0.1:<DASHBOARD_PORT>` (follow host’s 8444/proxy_protocol pattern).
+- Service: runs in `bot-cr.service` (`/home/ubuntu/Bot_CR`).

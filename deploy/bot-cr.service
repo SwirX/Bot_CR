@@ -1,0 +1,36 @@
+[Unit]
+Description=Robotics Club Discord Bot (Bot_CR)
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=swirx
+Group=swirx
+WorkingDirectory=/home/swirx/dev/robotics-cmc/Bot_CR
+EnvironmentFile=/home/swirx/dev/robotics-cmc/Bot_CR/.env
+Environment=APPWRITE_AUTH_TYPE=service_identity
+Environment=VERIFICATION_AUDIT_ONLY_MODE=true
+Environment=PYTHONUNBUFFERED=1
+
+ExecStart=/home/swirx/dev/robotics-cmc/Bot_CR/.venv-local/bin/python BOT.py
+ExecStop=/bin/kill -s TERM $MAINPID
+
+# Restart throttling & fail-closed lifecycle
+Restart=on-failure
+RestartSec=10s
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+# Sandboxing & security hardening
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/swirx/dev/robotics-cmc/Bot_CR/data /tmp
+NoNewPrivileges=true
+PrivateTmp=true
+
+# Resource limits
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

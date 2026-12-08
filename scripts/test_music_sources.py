@@ -58,7 +58,7 @@ class RegistryTests(unittest.TestCase):
     """Ordered fallback logic exercised with fake async providers."""
 
     def setUp(self):
-        self._saved = list(sources._PROVIDERS)
+        self._saved = tuple(sources._PROVIDERS)
 
     def tearDown(self):
         sources._PROVIDERS = self._saved
@@ -195,7 +195,7 @@ class LinkRoutingTests(unittest.TestCase):
     """A pasted link must become an ordinary provider search, never a fetch."""
 
     def setUp(self):
-        self._saved = list(sources._PROVIDERS)
+        self._saved = tuple(sources._PROVIDERS)
         self.seen: list[str] = []
 
     def tearDown(self):
