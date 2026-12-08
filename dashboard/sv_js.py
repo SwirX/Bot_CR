@@ -657,6 +657,7 @@ async function switchChannel(id, name, topic){
   input.placeholder='Message '+CHAT_PREFIX+name;
   input.disabled=false; document.getElementById('sendBtn').disabled=false;
   history.pushState({}, '', BASE_PATH+'?channel='+encodeURIComponent(id));
+  const svRoot=document.querySelector('.sv'); if(svRoot) svRoot.classList.add('mobile-chat');
   msgList.innerHTML='<div class="sv-empty">Loading…</div>';
   try{
     const res=await fetch('/api/messages?channel='+encodeURIComponent(id), {headers:{'Accept':'application/json'}});
@@ -870,6 +871,10 @@ async function loadLive(){
     for(const [uid, status] of Object.entries(data.presence||{})) applyPresence(uid, status);
   }catch(e){}
 }
+
+const backBtn=document.getElementById('backBtn');
+if(backBtn) backBtn.addEventListener('click', ()=>{ const root=document.querySelector('.sv'); if(root) root.classList.remove('mobile-chat'); });
+if(new URLSearchParams(location.search).get('channel')){ const root=document.querySelector('.sv'); if(root) root.classList.add('mobile-chat'); }
 
 buildEmojiPicker();
 renderMessages(MESSAGES);

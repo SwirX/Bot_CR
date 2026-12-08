@@ -262,3 +262,45 @@ SV_CSS += r"""
 .role-add-item:hover{background:#5865f2;color:#fff}
 .role-add-item .dot{width:10px;height:10px;border-radius:50%;flex:0 0 10px}
 """
+SV_CSS += r"""
+/* mobile: Discord-like single-pane navigation */
+.back-btn{display:none}
+.mobile-home{display:none}
+@media(max-width:768px){
+  .sv{height:100dvh}
+  .rail{display:none}
+  .channels{width:100%;flex:1 1 auto;border-right:none}
+  .ch-head{padding:0 10px}
+  .ch-head .ch-title{display:inline}
+  .ch-cat{display:flex}
+  .ch-item{justify-content:flex-start;padding:10px}
+  .ch-item span:not(.ch-hash){display:inline}
+  .chat{display:none;width:100%}
+  .sv.mobile-chat .channels{display:none}
+  .sv.mobile-chat .chat{display:flex}
+  .sv:not(.mobile-chat) .chat{display:none}
+  .members{display:none}
+  .back-btn{display:inline-flex}
+  .mobile-home{display:inline-flex}
+  .ch-list{padding-bottom:80px}
+  .msg{padding:2px 10px;gap:10px}
+  .msg-av{width:34px;height:34px;flex-basis:34px}
+  .msg-tools{display:none !important}
+  .msgs{padding-top:8px}
+  .composer-wrap{padding:0 8px calc(10px + env(safe-area-inset-bottom)) 8px}
+  .sv-date{margin:12px 10px 6px}
+  .chat-head{padding:0 6px;gap:4px}
+  .chat-topic{display:none}
+  .sv-welcome{padding:16px 10px}
+  .sv-welcome h2{font-size:22px}
+  .sv-welcome .wc{width:48px;height:48px;flex-basis:48px;font-size:26px}
+  .embed{max-width:100%}
+  .msg-attach-img{max-width:100%}
+  .emoji-picker{width:calc(100vw - 12px);height:min(400px,60dvh)}
+  .profile-pop{width:min(340px,calc(100vw - 12px))}
+  .ctx-menu{min-width:180px}
+  .mention-popup{max-height:40vh}
+  .action-row .dc-btn{flex:1 1 auto}
+  .dm-sv{height:calc(100dvh - 52px - 58px - env(safe-area-inset-bottom)) !important;margin:-12px -10px !important}
+}
+"""

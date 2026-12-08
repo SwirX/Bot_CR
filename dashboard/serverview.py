@@ -127,11 +127,12 @@ def render_chat_js(*, channel_id: str, guild_id: str, bot_id: str, bot_name: str
 _SV_HTML = """<div class="sv" id="svRoot">
   <nav class="rail">__RAIL__</nav>
   <div class="channels">
-    <div class="ch-head"><span class="ch-title">__GUILD_NAME__</span></div>
+    <div class="ch-head"><span class="ch-title">__GUILD_NAME__</span><a class="iconbtn mobile-home" href="/" title="Dashboard">__ICON_HOME__</a></div>
     <div class="ch-list">__CHANNELS__</div>
   </div>
   <main class="chat">
     <header class="chat-head">
+      <button class="iconbtn back-btn" id="backBtn" title="Back to channels">←</button>
       <span class="hash">#</span><span class="chat-name" id="chanName">__CHANNEL_NAME__</span>
       <span class="chat-topic" id="chanTopic" style="__TOPIC_STYLE__">__CHANNEL_TOPIC__</span>
       <div class="chat-tools"><button class="iconbtn" id="refreshBtn" title="Refresh">__ICON_REFRESH__</button></div>
@@ -255,6 +256,7 @@ async def server_view(request: web.Request) -> web.Response:
         "__TOPIC_STYLE__": "" if channel_topic else "display:none",
         "__DISABLED__": "" if selected else "disabled",
         "__ICON_REFRESH__": ICONS["refresh"],
+        "__ICON_HOME__": ICONS["home"],
         "__ICON_PLUS__": ICONS["plus"],
         "__ICON_SMILE__": ICONS["smile"],
         "__ICON_SEND__": ICONS["send"],

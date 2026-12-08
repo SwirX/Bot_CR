@@ -43,6 +43,7 @@ _DM_HTML = """<div class="sv dm-sv" style="height:calc(100vh - 48px);margin:-20p
   </div>
   <main class="chat">
     <header class="chat-head">
+      <button class="iconbtn back-btn" id="backBtn" title="Back to conversations">←</button>
       <span class="hash">@</span><span class="chat-name" id="chanName">__DM_NAME__</span>
       <span class="chat-topic" id="chanTopic" style="__TOPIC_STYLE__">__DM_SUB__</span>
       <div class="chat-tools"><button class="iconbtn" id="refreshBtn" title="Refresh">__ICON_REFRESH__</button></div>

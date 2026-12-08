@@ -174,6 +174,31 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--input);padding:1
   .main{min-height:100vh}
 }
 @media(max-width:640px){.rail{display:none}}
+.bottom-nav{display:none}
+@media(max-width:768px){
+  body{overflow:auto}
+  .app{height:auto;min-height:100dvh;padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+  .rail{display:none}
+  .main{min-height:auto}
+  .topbar{height:52px;flex-basis:52px;padding:0 8px;position:sticky;top:0}
+  .topbar h1{font-size:15px}
+  .content{padding:12px 10px}
+  input,select,textarea,.dc-dropdown{font-size:16px}
+  .cards{grid-template-columns:1fr}
+  .card{padding:12px;border-radius:8px}
+  .btn{min-height:40px}
+  .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;background:#1e1f22;border-top:1px solid #111214;padding:6px 4px calc(6px + env(safe-area-inset-bottom));justify-content:space-around;align-items:center}
+  .bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:2px;color:#949ba4;font-size:11px;font-weight:600;text-decoration:none;padding:4px 10px;border-radius:8px;min-width:56px;line-height:1}
+  .bottom-nav a.active{color:#fff;background:#404249}
+  .bottom-nav a .icon svg{width:22px;height:22px}
+  #toasts{bottom:calc(70px + env(safe-area-inset-bottom));right:10px;left:10px;max-width:none}
+  .dc-modal{padding:18px;max-height:90dvh;overflow:auto;width:calc(100vw - 20px)}
+  .dc-modal-actions{margin:16px -18px -18px;padding:12px 18px}
+  .profile-pop{width:min(340px,calc(100vw - 12px))}
+  .emoji-picker{width:calc(100vw - 12px);height:min(420px,65dvh)}
+  .mention-popup{max-height:40vh}
+  .split{grid-template-columns:1fr}
+}
 """
 
 PAGE_JS = """
@@ -378,6 +403,10 @@ function enhanceSelects(root){
   });
 }
 enhanceSelects(document);
+document.querySelectorAll('table').forEach(tbl=>{
+  const parent=tbl.parentElement;
+  if(parent && !parent.classList.contains('scroll-x')){ const w=document.createElement('div'); w.className='scroll-x'; parent.insertBefore(w, tbl); w.appendChild(tbl); }
+});
 initUserPickers();
 """
 
@@ -400,6 +429,7 @@ PAGE_TEMPLATE = """<!doctype html>
     <div class="content" id="content">__BODY__</div>
   </main>
 </div>
+<nav class="bottom-nav">__BOTTOMNAV__</nav>
 <div id="toasts"></div>
 <script>__JS__</script>
 </body></html>"""
@@ -464,6 +494,21 @@ def rail_html(active: str, guild: dict | None, user: dict | None) -> str:
     return "".join(parts)
 
 
+def _bottom_nav_html(active: str) -> str:
+    items = [
+        ("/", "Home", "overview", "home"),
+        ("/members", "Members", "members", "users"),
+        ("/server-view", "Server", "serverview", "chat"),
+        ("/messages", "Messages", "messages", "mail"),
+        ("/bot", "Bot", "bot", "bot"),
+    ]
+    out = []
+    for href, label, key, icon_key in items:
+        cls = ' class="active"' if key == active else ""
+        out.append(f'<a href="{href}"{cls}><span class="icon">{ICONS.get(icon_key, "")}</span><span>{e(label)}</span></a>')
+    return "".join(out)
+
+
 def page(title: str, body: str, user: dict | None = None, active: str = "", bare: bool = False, guild: dict | None = None, brand: str = "CR²") -> str:
     tpl = BARE_TEMPLATE if bare else PAGE_TEMPLATE
     return (tpl
@@ -474,6 +519,7 @@ def page(title: str, body: str, user: dict | None = None, active: str = "", bare
             .replace("__NAV__", _nav_html(active))
             .replace("__USER__", _user_html(user))
             .replace("__BODY__", body)
+            .replace("__BOTTOMNAV__", _bottom_nav_html(active))
             .replace("__JS__", PAGE_JS))
 
 
