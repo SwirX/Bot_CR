@@ -17,17 +17,27 @@ def _parse_mentions(text: str) -> discord.AllowedMentions:
 
 
 async def send_channel_message(bot, *, channel_id: int, content: str, actor: dict | None = None,
-                               allow_everyone: bool = False) -> dict[str, Any]:
+                               allow_everyone: bool = False, reply_to: int | None = None,
+                               attachment: Any = None) -> dict[str, Any]:
     channel = bot.get_channel(channel_id)
     if channel is None:
         channel = await bot.fetch_channel(channel_id)
-    if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+    if not isinstance(channel, (discord.TextChannel, discord.Thread, discord.VoiceChannel, discord.StageChannel, discord.DMChannel, discord.GroupChannel)):
         raise ValueError("Target is not a text channel/thread")
-    if not content or not content.strip():
+    if not (content and content.strip()) and attachment is None:
         raise ValueError("Message content is empty")
     allowed = discord.AllowedMentions(everyone=allow_everyone, users=True, roles=True, replied_user=True)
-    msg = await channel.send(content=content.strip(), allowed_mentions=allowed)
-    audit.log("send_message", actor, {"channel_id": str(channel_id), "message_id": str(msg.id)})
+    kwargs: dict[str, Any] = {"allowed_mentions": allowed}
+    if content and content.strip():
+        kwargs["content"] = content.strip()
+    if reply_to:
+        kwargs["reference"] = discord.MessageReference(
+            message_id=reply_to, channel_id=channel_id, fail_if_not_exists=False)
+    if attachment is not None:
+        import io
+        kwargs["file"] = discord.File(io.BytesIO(attachment["data"]), filename=attachment["filename"])
+    msg = await channel.send(**kwargs)
+    audit.log("send_message", actor, {"channel_id": str(channel_id), "message_id": str(msg.id), "reply_to": reply_to})
     return {"ok": True, "message_id": str(msg.id), "channel_id": str(channel_id)}
 
 

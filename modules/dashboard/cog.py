@@ -28,6 +28,13 @@ class DashboardModule(commands.Cog):
         if not getattr(config, "DASHBOARD_SESSION_SECRET", None):
             config.DASHBOARD_SESSION_SECRET = secrets.token_urlsafe(48)
 
+        # Feed the dashboard realtime cache from the bot's gateway connection.
+        try:
+            from dashboard.gateway import register as register_gateway
+            register_gateway(self.bot)
+        except Exception as exc:
+            LOG.warning("Dashboard gateway listeners failed to register: %s", exc)
+
         try:
             from dashboard.app import create_app
 

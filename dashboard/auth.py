@@ -33,7 +33,12 @@ async def get_current_user(request: web.Request) -> dict[str, Any] | None:
 
 
 async def is_staff_user(bot, user_id: int) -> tuple[bool, str]:
-    """Return (allowed, reason). Staff = bot admin/operator semantics in guild context."""
+    """Return (allowed, reason).
+
+    Dashboard access is intentionally narrow: the bot operator(s) listed in
+    BOT_ADMIN_USER_IDS and members holding the Archon role. Everyone else is
+    denied, even if they are administrators or bureau officers.
+    """
     if not config.GUILD_ID:
         return False, "GUILD_ID is not configured; cannot verify staff membership."
     guild = bot.get_guild(config.GUILD_ID)
@@ -52,22 +57,33 @@ async def is_staff_user(bot, user_id: int) -> tuple[bool, str]:
         except Exception:
             member = None
     if member is None:
-        return False, "User is not a member of the configured guild."
+        return False, "You are not a member of this server."
 
     if user_id in config.BOT_ADMIN_USER_IDS:
         return True, "operator"
+
     try:
-        if is_bot_admin(member):
-            return True, "staff"
+        from core.perms import _has_matching_role
+        role_names = {r.name for r in member.roles}
+        if _has_matching_role(role_names, {getattr(config, "ROLE_ARCHON", "Archon")}):
+            return True, "archon"
     except Exception:
         pass
-    # Fallback: Discord administrator permission.
-    try:
-        if member.guild_permissions.administrator:
-            return True, "administrator"
-    except Exception:
-        pass
-    return False, "not staff"
+    return False, "Access is limited to the bot operator and Archons."
+
+
+async def require_staff_http(request):
+    """Resolve and verify the dashboard user for an aiohttp request."""
+    user = await get_current_user(request)
+    if not user:
+        nxt = urllib.parse.quote(str(request.rel_url))
+        raise web.HTTPFound(location=f"/login?next={nxt}")
+    allowed, reason = await is_staff_user(request.app["bot"], int(user["id"]))
+    if not allowed:
+        raise web.HTTPForbidden(text=f"Access denied: {reason}")
+    user = {**user, "is_staff": True, "staff_reason": reason}
+    request["user"] = user
+    return user
 
 
 def require_staff(handler):
