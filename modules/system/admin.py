@@ -2,14 +2,45 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import resource
+import subprocess
 from typing import Literal
 
 import discord
 from discord.ext import commands
 
+from cogs._perms import is_bot_admin
+from cogs.bot_admin import (
+    ROOT,
+    BotUpdateView,
+    _START,
+    _fmt_uptime,
+    _git_head,
+    _git_pull,
+    _git_update_log,
+    _git_update_state,
+    _relaunch,
+    _write_ack,
+)
 from core.perms import require_admin
+
+LOG = logging.getLogger("bot.system.admin")
+
+
+def _git_commit_message() -> str:
+    """Return the current HEAD subject line, or 'unknown'."""
+    try:
+        return subprocess.run(
+            ["git", "-C", str(ROOT), "log", "-1", "--format=%s"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip() or "unknown"
+    except Exception:  # noqa: BLE001 - status should never raise
+        return "unknown"
 
 
 class SystemAdmin(commands.Cog):
@@ -22,7 +53,10 @@ class SystemAdmin(commands.Cog):
     @require_admin()
     async def system(self, ctx: commands.Context) -> None:
         if ctx.invoked_subcommand is None:
-            await ctx.send("Specify a subcommand: reload, load, unload, modules, sync, status.", ephemeral=True)
+            await ctx.send(
+                "Specify a subcommand: reload, load, unload, modules, sync, status, update, audit.",
+                ephemeral=True,
+            )
 
     @system.command(name="reload", description="Hot-reload an extension without restarting the bot.")
     async def reload_module(self, ctx: commands.Context, module_name: str) -> None:
@@ -103,6 +137,8 @@ class SystemAdmin(commands.Cog):
         mem_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
         db = getattr(self.bot, "db", None)
         db_alive = await db.ping() if db else False
+        head = await asyncio.to_thread(_git_head)
+        commit_message = await asyncio.to_thread(_git_commit_message)
 
         embed = discord.Embed(title="System Status", color=0x00FF88 if db_alive else 0xFF4444)
         embed.add_field(name="Gateway Latency", value=f"{self.bot.latency * 1000:.1f}ms", inline=True)
@@ -110,8 +146,63 @@ class SystemAdmin(commands.Cog):
         embed.add_field(name="Database Connection", value="Connected (discord_bot)" if db_alive else "Disconnected", inline=True)
         embed.add_field(name="Voice Clients", value=str(len(self.bot.voice_clients)), inline=True)
         embed.add_field(name="Guilds", value=str(len(self.bot.guilds)), inline=True)
+        embed.add_field(name="Uptime", value=_fmt_uptime(int(__import__("time").monotonic() - _START)), inline=True)
+        embed.add_field(name="Build", value=f"`{head}`", inline=True)
+        embed.add_field(name="Commit", value=commit_message[:1024] or "unknown", inline=False)
 
-        await ctx.send(embed=embed, ephemeral=True)
+        behind, ahead, remote, check_err = await asyncio.to_thread(_git_update_state)
+        view = None
+        if check_err:
+            embed.add_field(name="Update", value=f"❓ {check_err}", inline=False)
+        elif behind is None:
+            embed.add_field(name="Update", value="❓ Could not check updates.", inline=False)
+        elif behind == 0:
+            if ahead:
+                embed.add_field(
+                    name="Update",
+                    value=f"🧭 Running {ahead} commit(s) ahead of `origin/nightly` — no update needed.",
+                    inline=False,
+                )
+            else:
+                embed.add_field(name="Update", value=f"✅ Up to date with `nightly@{remote}`.", inline=False)
+        elif ahead:
+            embed.add_field(
+                name="Update",
+                value="⚠️ Diverged from `origin/nightly` — a fast-forward update isn't possible; rebuild/deploy manually.",
+                inline=False,
+            )
+        else:
+            preview = "\n".join(f"`{line}`" for line in await asyncio.to_thread(_git_update_log, 3))
+            embed.add_field(
+                name="Update",
+                value=(
+                    f"⬆️ **{behind} commit(s) behind** `nightly@{remote}`\n"
+                    f"New in nightly:\n{preview or '`(no details)`'}"
+                ),
+                inline=False,
+            )
+            if ctx.guild is not None and is_bot_admin(ctx.author):
+                view = BotUpdateView(behind, remote, embed)
+
+        await ctx.send(embed=embed, view=view, ephemeral=True)
+
+    @system.command(name="update", description="Pull the latest nightly from GitHub and restart the bot.")
+    async def system_update(self, ctx: commands.Context) -> None:
+        if ctx.guild is None:
+            await ctx.send("⛔ Run this inside the server.", ephemeral=True)
+            return
+        if not is_bot_admin(ctx.author):
+            await ctx.send("⛔ Bot admins only.", ephemeral=True)
+            return
+        await ctx.defer(ephemeral=True)
+        ok, info = await asyncio.to_thread(_git_pull)
+        if not ok:
+            await ctx.send(f"⚠️ Pull failed:\n```{info}```", ephemeral=True)
+            return
+        await ctx.send(f"✅ `{info}` — restarting…", ephemeral=True)
+        LOG.info("Update applied by %s via /system update: %s", ctx.author, info)
+        _write_ack(ctx.guild.id, ctx.channel.id, str(ctx.author), after_update=True)
+        _relaunch()
 
     @system.command(name="audit", description="View recent structured system and moderation audit logs.")
     async def view_audit(self, ctx: commands.Context, action: str | None = None, limit: int = 10) -> None:
