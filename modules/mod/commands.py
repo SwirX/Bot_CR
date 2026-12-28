@@ -12,6 +12,7 @@ from discord.ext import commands
 import config
 from cogs._perms import is_cell_chief
 from core.perms import is_bot_admin, require_admin
+from data.names import decursive
 from modules.verification.admin_service import run_set_name
 
 LOG = logging.getLogger("bot.mod.commands")
@@ -172,12 +173,19 @@ class ModerationCommands(commands.Cog):
         await ctx.send(f"{member.mention} has been kicked. Reason: {reason}")
 
     @mod.command(name="setname", description="Assign a member's real name and cursive nickname.")
+    @app_commands.describe(
+        member="The member to rename.",
+        name="Their real full name (leave empty to use their current name).",
+    )
     @require_set_name()
-    async def setname(self, ctx: commands.Context, member: discord.Member, *, name: str) -> None:
+    async def setname(
+        self, ctx: commands.Context, member: discord.Member, *, name: str = ""
+    ) -> None:
         """Type a member's real full name by hand when they never ran the form."""
         await ctx.defer(ephemeral=True)
+        real_name = name.strip() or decursive(member.display_name).strip()
         ok, message = await run_set_name(
-            member, name, getattr(self.bot, "users_repo", None)
+            member, real_name, getattr(self.bot, "users_repo", None)
         )
         if ok:
             audit_repo = getattr(self.bot, "audit_repo", None)
@@ -186,7 +194,7 @@ class ModerationCommands(commands.Cog):
                     actor_id=ctx.author.id,
                     action="member_set_name",
                     target=member.id,
-                    metadata={"real_name": name.strip()},
+                    metadata={"real_name": real_name},
                 )
         await ctx.send(message, ephemeral=True)
 
