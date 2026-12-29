@@ -92,6 +92,28 @@ class UserRepository:
         self._cache.set(f"verif:{uid}", data, ttl_seconds=300.0, tags={f"user:{uid}"})
         return data
 
+    async def set_real_name(
+        self,
+        user_id: str | int,
+        real_name: str,
+        cursive_nickname: str,
+    ) -> dict[str, Any]:
+        """Record a staff-assigned real name without altering verification state.
+
+        Only the name columns are sent: ``update_row`` is a partial update, so an
+        existing ``is_verified`` / ``verification_step`` survives untouched, and a
+        row created here falls back to the schema defaults (unverified, pending).
+        """
+        uid = str(user_id)
+        payload = {
+            "user_id": uid,
+            "real_name": real_name,
+            "cursive_nickname": cursive_nickname,
+        }
+        data = await self._conn.upsert_row(self._table_verifs, uid, payload)
+        self._cache.set(f"verif:{uid}", data, ttl_seconds=300.0, tags={f"user:{uid}"})
+        return data
+
     async def set_verification_state(
         self,
         user_id: str | int,
