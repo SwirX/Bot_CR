@@ -57,9 +57,26 @@ administrators.
 Live surface: `/event /fun /mc /meeting /member /mod /report /system /task
 /ticket /verify`. `modules/dashboard` registers none — it is the web server.
 
-`README.md` still describes much of the dormant `cogs/` surface as if it were
-live. The discrepancies are listed under "Known stale documentation" in
-`docs/legacy-porting.md`.
+## Known-stale README sections
+
+`README.md` has been corrected for the command table, the project structure
+and the quality gates (2026-12-29), but the sections below still describe
+features that are **not loaded**. They need updating — do not trust them as a
+description of the running bot. Line numbers are as of `nightly` `9905626`.
+
+| Line | Section | Why it is stale |
+|---|---|---|
+| 400 | `## ⛏️ Minecraft server bridge (/minecraft)` | the live group is `/mc`, not `/minecraft` |
+| 454 | `### 🔐 mc-link (… /mclink)` | documents the full OTP single sign-on flow; `grep -r mcotp modules/ core/ dashboard/` returns nothing, so none of it is wired up |
+| 504 | `### 🔄 /bot status update checker` | `bot status` lives in dormant `cogs/bot_admin.py`; the live equivalent is `/system status` |
+| 669 | `## 🌐 Languages (/settings, /language)` | neither command exists in `modules/` — the whole section is dormant |
+| 691 | `## 🚀 Deploy (Render)` | the actual deploy is systemd on the OCI host (`deploy/bot-cr.service`); `render.yaml` is not what runs |
+
+`## ✨ Features` (line 11) and `## ⚡ Commands` (line 142) have not been
+audited line by line either — only the command table there was rewritten.
+
+The authoritative inventory of what is dormant lives in
+[`docs/legacy-porting.md`](docs/legacy-porting.md).
 
 ## Tests
 
