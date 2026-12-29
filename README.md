@@ -2,7 +2,9 @@
 
 **Bot_CR** is the Robotics Club's Discord bot: onboarding, engagement, stats,
 moderation and levelling, all backed by an **Appwrite** data store. Every
-command works as both `!prefix` and `/slash`.
+*loaded* command works as both `!prefix` and `/slash` — see
+[Commands](#commands) for the live surface, and
+[`docs/legacy-porting.md`](docs/legacy-porting.md) for what is not loaded yet.
 
 ---
 
@@ -139,17 +141,71 @@ command works as both `!prefix` and `/slash`.
 
 ## ⚡ Commands
 
-All commands are hybrid (prefix **and** slash). `/help` / `!help` opens the
-interactive menu — **one button per section** (General, Fun, Entertainment,
-Cell Management, Events & Meetings, Competitions, Polls, Members & Stats,
-Moderation & Rules, Server Ops), with General front and centre.
+The live surface is **11 top-level groups and 55 leaf commands**. Every one is
+hybrid — usable as `!prefix` and as `/slash` — but only code under `modules/`
+is loaded at boot (`core/loader.py` scans that directory and nothing else), so
+anything not in this table does not exist on the deployed bot. Permission
+gates are declared per subcommand in `modules/*/commands.py`.
+
+| Command | What it does |
+|---|---|
+| `/event create <title> [date] [time] [location]` | Schedule a new workshop, hackathon, or meeting |
+| `/event list` | List upcoming club events and competitions |
+| `/event view <title>` | View details and RSVP status for an event |
+| `/event rsvp` | RSVP to confirm your attendance for an event |
+| `/event cancel` | Cancel an event (organizer or leader only) |
+| `/fun 8ball`, `/fun coinflip`, `/fun dice` | Magic 8-ball, coin flip, die roll |
+| `/fun choose <a,b,c>` | Pick one item from comma-separated options |
+| `/mc status` | Check club Minecraft server address and online status |
+| `/mc link <username>` | Link your Minecraft in-game username to Discord |
+| `/mc restart` | (Minecraft Staff) Restart the Minecraft server |
+| `/meeting start` | Start an official meeting in your current voice channel |
+| `/meeting end` | End the active meeting in your voice channel |
+| `/member profile [member]` | View club profile, activity level, and stats |
+| `/member leaderboard` | Guild rankings by XP, message count, or voice activity |
+| `/member link <club-id>` / `/member unlink` | Link or remove your club-os member profile |
+| `/mod warn <member> [reason]` | Issue a formal warning to a member |
+| `/mod history <member>` | View logged moderation actions for a member |
+| `/mod clear <member>` | Clear active warnings for a member |
+| `/mod purge <n>` | Bulk delete messages in the current channel |
+| `/mod timeout <member> <min>` | Timeout a member for a duration in minutes |
+| `/mod kick <member> [reason]` | Kick a member from the guild |
+| `/mod setname <member> <name>` | Assign a member's real name and cursive nickname |
+| `/mod audit` | View recent moderation and security audit records |
+| `/report monthly` | Generate consolidated monthly activity report |
+| `/task list`, `/task mine`, `/task view <id>` | Read tasks: club-wide, yours, or one in detail |
+| `/task create <title> [priority] [due] [cell]` | Create a new tracked task |
+| `/task complete <id>` | Mark a task as completed |
+| `/task block <id>` | Mark a task as blocked with an explanation |
+| `/task overdue` | List all past-due tasks |
+| `/task delete <id>` | Delete a task (creator or manager only) |
+| `/ticket create` | Open a new support or inquiry ticket |
+| `/ticket list` | List active or resolved tickets |
+| `/ticket claim` | (Staff) Claim a ticket for resolution |
+| `/ticket close` | Close an active ticket |
+| `/verify start` | Begin verification by submitting your real full name |
+| `/verify status` | Check verification and cursive name status for a member |
+| `/verify fix-nick` | Re-apply official cursive styling to a nickname |
+| `/verify panel` | (Staff) Deploy the permanent verification panel to a channel |
+| `/verify namesweep` | (Staff) Scan members for cursive names and backfill records |
+| `/verify normalize-all` | (Staff) Reapply cursive nicknames to all verified members |
+| `/verify proposed-links` | (Staff) Review proposed club member identity links |
+| `/verify revoke` | (Staff) Revoke verified status and restore the temp role |
+| `/verify kick-unverified` | (Staff) Evaluate unverified members (dry-run by default) |
+| `/system status`, `sync`, `modules`, `audit` | Bot health, slash sync, loaded modules, audit logs |
+| `/system load`, `unload`, `reload` | (Bot admin) Manage extensions at runtime |
+
+### 🔒 Legacy commands — not loaded
+
+Everything below is declared in `cogs/`, which `core/loader.py` does **not**
+scan. None of it runs until it is ported into `modules/`; the per-file status
+of that work is tracked in [`docs/legacy-porting.md`](docs/legacy-porting.md).
 
 | Command | Who | What it does |
 |---|---|---|
 | `help` | everyone | Interactive help with section buttons, grouped by topic |
 | `hello`, `ping` | everyone | Hello / latency check |
 | `rank [member]` | everyone | Level, XP and progress bar |
-| `leaderboard` | everyone | Top 10 by XP |
 | `levelrewards backfill` | staff | Grant level reward roles to members past the thresholds |
 | `accountage [member]` | everyone | Flex card: how old is a Discord account |
 | `accountage leaderboard` | everyone | The club's oldest accounts |
@@ -163,18 +219,14 @@ Moderation & Rules, Server Ops), with General front and centre.
 | `total_voice_time` | everyone | Total voice time (persisted) |
 | `current_voice_time` | everyone | Time in your voice channel this session |
 | `online_members` | everyone | Online/idle/dnd member count |
-| `8ball`, `coinflip`, `dice`, `joke`, `fact`, `compliment` | everyone | Fun 🎲 |
+| `joke`, `fact`, `compliment` | everyone | Fun 🎲 — `8ball`, `coinflip`, `dice` now live under `/fun` |
 | `slap <member>`, `hug <member>` | everyone | Social fun |
 | `del <n>` | staff | Bulk-delete up to 100 messages |
 | `admin deletemessage <message_id> [channel]` | bot staff or channel moderators | Delete one message by ID, in the current or selected channel |
 | `!detailsreminder` | bot admins | Privately remind pending members in Darija using Latin and Arabic script |
-| `warn <member> [reason]` | staff | Record a warning + modlog entry |
-| `timeout <member> <min> [reason]`, `untimeout` | staff | Timeouts |
+| `untimeout <member>` | staff | Remove a timeout |
 | `mute <member> [min]`, `unmute` | staff | Mute via Discord timeout |
-| `kick <member> [reason]` | staff | Kick |
 | `ban <member> [reason]`, `unban <id>` | staff | Ban / unban |
-| `fixname <member>` | staff | Re-apply cursive nickname |
-| `modlog [limit]` | staff | Recent moderation actions |
 | `move <member> <vc>` | bureau + IT Lead + bot operator | Move one connected member into a voice channel |
 | `massmove <vc> [source-vc]` | bureau + IT Lead + bot operator | Move everyone (bots excepted) from one voice channel to another; musical bots stay behind |
 | `addrole <role> <@members...>` | staff | Give a role |
@@ -192,17 +244,13 @@ Moderation & Rules, Server Ops), with General front and centre.
 | `remove <n>` | requester / host / staff | Remove queue song #n |
 | `radio <station>` | everyone | Stream any live internet radio station by name |
 | `stop`, `loop`, `volume <1-100>`, `nowplaying` | everyone | Music control |
-| `meeting create [name]`, `meeting endroom` | bureau, cell chief or Bot Developer | Private VC room without attendance tracking; use `meeting start` for tracked meetings |
-| `meeting start [<#channel>] [audience] [minutes] [role]` | bureau, cell chief or Bot Developer | Start a tracked meeting. Defaults to everyone for bureau, or the chief's cell and bureau for a chief. A role can supply a custom audience |
+| `meeting create [name]`, `meeting endroom` | bureau, cell chief or Bot Developer | Private VC room without attendance tracking; use `/meeting start` for tracked meetings |
 | `meeting schedule <when> [audience] [minutes] [role]` | bureau, cell chief or Bot Developer | Schedule a private room with an ISO timestamp and timezone offset |
 | `meeting cancel <channel-id>` | organizer or bureau | Cancel a scheduled meeting |
-| `meeting end` | organizer or bureau | End the meeting; restore the channel, or delete it if the bot made it |
 | `meeting lock` | meeting admin | Deny re-entry to everyone who joined and left |
 | `meeting unlock <@member>` | meeting admin | Let one locked-out member back in |
 | `meeting list` | bureau or IT chief | Private meeting history and report dropdown |
 | `meeting last` | bureau or IT chief | Private report for the latest meeting |
-| `link <club-id> [real-name]`, `unlink` | everyone | Link/unlink your club account |
-| `profile [member]` | everyone | Identity hub: Overview · Minecraft link · Robotics (soon) tabs |
 | `roles` | everyone | What your club role can do (scopes) |
 | `hierarchy` | everyone | Club org chart |
 | `dashboard` | everyone | Permission-aware club overview |
@@ -210,21 +258,15 @@ Moderation & Rules, Server Ops), with General front and centre.
 | `setprofile <member> role/cell/club-id` | leadership | Set club role / cell / club ID |
 | `cell add <@members...> [cell]` | chiefs+ | Add members to a cell (chiefs → their own; staff pick any) |
 | `notifications` | everyone | Toggle notification categories |
-| `tasks` / `tasks mine` | everyone | Your open tasks, colour-coded |
-| `tasks overdue` | everyone | Overdue tasks (staff: whole club) |
-| `task view <id>` | everyone | Full task detail + complete/claim buttons |
-| `task create <title> [priority] [due] [cell]` | chiefs+ | Create a task |
+| `tasks` | everyone | Your open tasks, colour-coded |
 | `task assign <id> @member` | chiefs+ | Assign a task |
 | `task claim <id>` | cell members | Claim an unassigned task |
-| `task complete <id>` | assignee | Mark your task done |
 | `task edit <id> [title] [priority] [due] [status] [cell]` | chiefs+ | Edit a task |
 | `task cancel <id>` | chiefs+ | Cancel a task |
 | `competitions` | everyone | Upcoming competitions |
 | `competition <name>` | everyone | Details + Register/Unregister buttons |
 | `competition create <name> [date] [location] [capacity]` | leadership | Add a competition |
 | `events` | everyone | Upcoming events |
-| `event <title>` | everyone | Details + ✅/❌/❔ RSVP buttons |
-| `event create <title> [date] [time] [location]` | chiefs+ | Schedule an event |
 | `poll` / `poll list` | everyone | Overview of every poll |
 | `poll create <question> <options> [mode] [selection] [hide_results]` | everyone | Create a poll (`\|`-separated options; transparent or anonymous, single or multiple) with one vote button per option |
 | `poll vote <id> <option>` | everyone | Vote by command (buttons on the poll are the quick way; same again = undo) |
@@ -658,12 +700,26 @@ ping service can keep the free instance awake.
 ## 🧱 Project structure
 
 ```
-BOT.py                    launcher — logging, store init, cog discovery, tree sync
+BOT.py                    launcher — process lock, logging, BotCR lifecycle, keep-alive
 config.py                 every knob is an env var
-data/                     Appwrite connectivity + async store
+core/                     bot container (bot.py), extension loader (loader.py), capability checks (perms.py)
+modules/                  LIVE feature packages — the only code loaded at boot
+  verification/           join → name modal → cursive nickname → roles → birthday
+  mod/                    warn · history · clear · purge · timeout · kick · setname · audit
+  meeting/                tracked meetings (start / end)
+  task/ ticket/ event/ member/ fun/ minecraft/ report/ system/
+  dashboard/              registers no commands; it is the web control center
+data/                     Appwrite connectivity
   appwrite_client.py      schema (collections/attributes/indexes) + bootstrap
-  store.py                async typed wrappers (members, counters, challenges, modlog, settings, tasks, competitions, events, polls)
-cogs/                     one file per feature; auto-discovered
+  db/                     current persistence: DatabaseConnection + repositories
+  store.py                LEGACY facade — same database, different tables; no new callers
+dashboard/                web control center (cr2.alibks.dev)
+docs/                     feature notes + legacy-porting.md (the `cogs/` porting handoff)
+tests/                    hermetic pytest suite (see Quality gates)
+i18n/                     per-language string tables ar/en/fr.json + core.py resolver
+functions/                Appwrite Functions (fn_get_member — read-only club lookup)
+deploy/bot-cr.service     systemd unit used on the OCI host
+cogs/                     LEGACY — not loaded at boot; see docs/legacy-porting.md
   onboarding.py           join → name modal → cursive nickname → roles → birthday
   birthday_tracker.py     daily + immediate birthday announcements (store-backed)
   stats.py                messages / voice / presence tracking + periodic flush
@@ -686,8 +742,6 @@ cogs/                     one file per feature; auto-discovered
   settings.py             guild settings + language switch (AR/EN/FR)
   bot_admin.py            /bot status · update · restart (ff-only pull + relaunch)
   jockie_nudge.py         friendly /play pitch when members type JockieMusic's `m!`
-  i18n/                   per-language string tables (core.py resolver)
-  _perms.py / _scopes.py  staff bypass + club permission-scope resolver
   _ui.py                  shared embed / button / select builders
   _mc_crypto.py           CipherBox crypto for MC credentials
   members.py              link/unlink, profiles, hierarchy, notifications, dashboard
@@ -699,7 +753,7 @@ cogs/                     one file per feature; auto-discovered
   _dates.py               shared date parsing/formatting helpers
 scripts/
   bootstrap_appwrite.py   idempotent schema provisioning
-  smoke_test.py           hermetic cog-load check (used by CI)
+  smoke_test.py           loads all 12 modules (needs live .env — not hermetic)
   test_music_player.py    skip/remove voting + motion logic (hermetic)
   test_music_sources.py   YouTube/Deezer/Audius/radio source resolution
   test_deezer_radio.py    Deezer radio feed & refill behavior
@@ -715,34 +769,41 @@ KeepAlive.py              Flask keep-alive on $PORT
 render.yaml               Render worker service definition
 ```
 
-**Adding a feature = dropping a new file in `cogs/`.** The launcher discovers
-it automatically.
+**Adding a feature = creating a package under `modules/`** with an
+`__init__.py` that exports `setup`. `ExtensionManager.load_all()` discovers it
+at boot and `/system reload modules.<name>` hot-reloads it. The porting
+pattern, the persistence fork, and what is still left in `cogs/` are in
+[`docs/legacy-porting.md`](docs/legacy-porting.md).
 
 ---
 
 ## ✅ Quality gates
 
-`.github/workflows/ci.yml` runs on every push/PR against Python 3.12 and 3.13:
-byte-compiles every module, runs `scripts/smoke_test.py` (loads all 26 cogs,
-asserts every command is hybrid and the custom `help` is installed), the
-hermetic `scripts/test_mclink.py` (CipherBox interop vectors + credential
-mint) and the music suite — `test_music_player.py` (skip/remove voting),
-`test_music_sources.py` (source resolution), `test_deezer_radio.py` (radio
-feed/refill) and `test_jockie_nudge.py` — plus the per-feature unit checks
-(`test_level_roles.py`, `test_reminders.py`, `test_xp_bonuses.py`,
-`test_account_age.py`, `test_memberlinks.py`, `test_names.py`,
-`test_voice_xp.py`, `test_updates.py`, `test_mc_hub.py`) and the meeting
-suites — `test_meeting_perms.py` (role → audience tier), `test_meeting_lib.py`
-(audience resolution, permission snapshot, rollup, CSV, absentee list) and
-`test_meeting_cog.py` (voice-state attendance, lockout rules, report view
-layout). `test_meeting_store.py` round-trips the real Appwrite tables and
-needs live credentials.
+There is **no CI** — the repository has no `.github/` directory, so nothing
+runs automatically on push. The gates are local:
 
 ```bash
-python scripts/smoke_test.py   # run the same check locally
-python scripts/test_mclink.py  # mc-link crypto/credential unit checks
-python scripts/test_music_player.py   # skip/remove voting logic
+python -m pytest tests/ -q          # hermetic unit suite
+python -m ruff check <files>        # lint the files you touched
+python scripts/smoke_test.py        # loads all 12 modules (needs live .env)
 ```
+
+`tests/` stood at **291 passed, 3 failed** on 2026-12-29. All 3 failures are
+in `tests/test_repositories.py` and reach live Appwrite — they fail with
+`401 Invalid credentials` on a machine that has no service identity. Confirm
+they fail the same way with your changes stashed before blaming your work.
+
+Run pytest with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` on any machine with ROS
+installed: the `launch_pytest` plugin otherwise crashes collection.
+
+`scripts/smoke_test.py` asserts that all 12 `modules/` packages load, but it
+is **not** hermetic — step 1 pings Appwrite and aborts on `401` without a live
+`.env`.
+
+The per-feature scripts still in `scripts/` (`test_mclink.py`,
+`test_music_player.py`, `test_music_sources.py`, `test_deezer_radio.py`,
+`test_jockie_nudge.py`, `test_meeting_*.py`, …) cover legacy `cogs/` features
+and are not part of the suite above.
 
 ---
 
