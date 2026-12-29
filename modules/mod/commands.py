@@ -4,14 +4,58 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import Literal
+from typing import Any, Literal
 
 import discord
 from discord.ext import commands
 
-from core.perms import require_admin
+import config
+from cogs._perms import is_cell_chief
+from core.perms import is_bot_admin, require_admin
+from modules.verification.admin_service import run_set_name
 
 LOG = logging.getLogger("bot.mod.commands")
+
+
+def can_set_name(member: Any) -> bool:
+    """Who may assign a real name by hand: unit heads, ``SETNAME_ROLE_IDS``
+    and bot administrators.
+
+    Heads are matched by role *name* rather than ID because four of the six
+    hold no channel permissions at all, so a permission-based gate would never
+    reach them; ``SETNAME_ROLE_IDS`` exists for roles whose name says nothing
+    about rank, starting with Moderator.
+    """
+    if not isinstance(member, discord.Member) or member.bot:
+        return False
+    if is_bot_admin(member) or is_cell_chief(member):
+        return True
+    return bool({role.id for role in member.roles} & config.SETNAME_ROLE_IDS)
+
+
+def require_set_name():
+    """Gate /mod setname on :func:`can_set_name`."""
+
+    async def predicate(ctx: commands.Context) -> bool:
+        if can_set_name(ctx.author):
+            return True
+        raise commands.MissingPermissions(["setname"])
+
+    return commands.check(predicate)
+
+
+def _mod_group_gate(ctx: commands.Context) -> bool:
+    """Reach the /mod group.
+
+    Was ``manage_messages``, which four of the six unit heads do not hold at
+    all. The group check only ever fires for ``!mod …`` — an
+    ``app_commands.Group`` carries no checks of its own — so slash callers fall
+    through to each subcommand's gate instead. Widening it costs nothing: every
+    other subcommand now declares its permission rather than leaning on this.
+    """
+    if ctx.permissions.manage_messages or can_set_name(ctx.author):
+        return True
+    raise commands.MissingPermissions(["manage_messages"])
 
 
 class ModerationCommands(commands.Cog):
@@ -21,12 +65,13 @@ class ModerationCommands(commands.Cog):
         self.bot = bot
 
     @commands.hybrid_group(name="mod", description="Server moderation tools.")
-    @commands.has_permissions(manage_messages=True)
+    @commands.check(_mod_group_gate)
     async def mod(self, ctx: commands.Context) -> None:
         if ctx.invoked_subcommand is None:
             await ctx.send("Use `/mod warn`, `/mod history`, `/mod purge`, `/mod timeout`, etc.", ephemeral=True)
 
     @mod.command(name="warn", description="Issue a formal warning to a member.")
+    @commands.has_permissions(manage_messages=True)
     async def warn(self, ctx: commands.Context, member: discord.Member, reason: str = "Rule violation") -> None:
         await ctx.defer(ephemeral=False)
         mod_repo = getattr(self.bot, "mod_repo", None)
@@ -46,6 +91,7 @@ class ModerationCommands(commands.Cog):
         await ctx.send(f"Warning issued to {member.mention}. Reason: {reason}")
 
     @mod.command(name="history", description="View logged moderation actions for a member.")
+    @commands.has_permissions(manage_messages=True)
     async def history(self, ctx: commands.Context, member: discord.Member) -> None:
         await ctx.defer(ephemeral=True)
         mod_repo = getattr(self.bot, "mod_repo", None)
@@ -124,6 +170,25 @@ class ModerationCommands(commands.Cog):
             )
 
         await ctx.send(f"{member.mention} has been kicked. Reason: {reason}")
+
+    @mod.command(name="setname", description="Assign a member's real name and cursive nickname.")
+    @require_set_name()
+    async def setname(self, ctx: commands.Context, member: discord.Member, *, name: str) -> None:
+        """Type a member's real full name by hand when they never ran the form."""
+        await ctx.defer(ephemeral=True)
+        ok, message = await run_set_name(
+            member, name, getattr(self.bot, "users_repo", None)
+        )
+        if ok:
+            audit_repo = getattr(self.bot, "audit_repo", None)
+            if audit_repo:
+                await audit_repo.log_event(
+                    actor_id=ctx.author.id,
+                    action="member_set_name",
+                    target=member.id,
+                    metadata={"real_name": name.strip()},
+                )
+        await ctx.send(message, ephemeral=True)
 
     @mod.command(name="audit", description="View recent moderation and security audit records.")
     @commands.has_permissions(manage_messages=True)
