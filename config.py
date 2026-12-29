@@ -92,6 +92,15 @@ MC_CONTROL_USER_IDS = {
     if i.strip().isdigit()
 }
 
+# Roles granted /mod setname on top of bot administrators and unit heads.
+# Heads are matched by name (see UNIT_HEAD_KEYWORDS), so this list only has to
+# carry roles whose name says nothing about rank — the Moderator role.
+# Example: SETNAME_ROLE_IDS=1587255246877622405
+SETNAME_ROLE_IDS = {
+    int(i) for i in _env("SETNAME_ROLE_IDS", "1587255246877622405").split(",")
+    if i.strip().isdigit()
+}
+
 # Leadership roles — /setlead may replace the holders of these.
 ROLE_PRESIDENT = _env("ROLE_PRESIDENT", "President")
 ROLE_VICE_PRESIDENT = _env("ROLE_VICE_PRESIDENT", "Vice President")
