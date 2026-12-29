@@ -37,6 +37,62 @@ async def run_namesweep(guild: discord.Guild, users_repo: Any, dry_run: bool = T
     return unverified_count, backfilled
 
 
+async def run_set_name(
+    member: discord.Member,
+    name: str,
+    users_repo: Any,
+) -> tuple[bool, str]:
+    """Assign a manually-typed real name and apply the cursive nickname.
+
+    Staff counterpart to the self-service verification modal, for members who
+    never ran it. The name is recorded first because the record is what
+    ``/verify fix-nick`` and ``/member profile`` read; a failed nickname edit is
+    therefore recoverable rather than data loss. Verification state is never
+    touched, so this cannot grant verified status on its own.
+    """
+    given = name.strip()
+    if not given:
+        return False, "⚠️ The name can't be empty."
+
+    nick = build_cursive_nickname(given)
+    if not nick:
+        return False, "⚠️ Couldn't build a cursive nickname from that name."
+
+    saved = False
+    if users_repo:
+        try:
+            await users_repo.set_real_name(member.id, given, nick)
+            saved = True
+        except Exception as exc:  # noqa: BLE001 - persistence must not block the rename
+            LOG.warning("setname: could not persist real_name for %s: %s", member.id, exc)
+
+    try:
+        await member.edit(nick=nick, reason="setname: staff-assigned real name")
+    except discord.Forbidden:
+        detail = (
+            f"**{given}** is saved — retry with `/verify fix-nick` once permissions allow."
+            if saved else "the name wasn't saved either."
+        )
+        return False, (
+            "⛔ I can't rename them: I need the *Manage Nicknames* permission "
+            f"and a role above theirs. {detail}"
+        )
+    except discord.HTTPException as exc:
+        if saved:
+            return False, (
+                f"⚠️ Nickname edit failed ({exc}), but **{given}** is saved — "
+                "retry with `/verify fix-nick`."
+            )
+        return False, f"⚠️ Failed to set the nickname: {exc}"
+
+    if not saved:
+        return True, (
+            f"✏️ Nickname is now `{nick}`, but **{given}** couldn't be written to "
+            "the record — run this again once the store is reachable."
+        )
+    return True, f"✏️ Assigned **{given}** — nickname is now `{nick}`."
+
+
 async def run_kick_unverified(
     guild: discord.Guild,
     bot: discord.Client,

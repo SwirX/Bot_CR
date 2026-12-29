@@ -43,7 +43,7 @@ SRC_ENDPOINT = os.getenv("SRC_APPWRITE_ENDPOINT", "https://appwrite.alibks.dev/v
 SRC_PROJECT = os.getenv("SRC_APPWRITE_PROJECT", "robotics-ops")
 SRC_KEY = os.getenv(
     "SRC_APPWRITE_API_KEY",
-    os.getenv("LEGACY_APPWRITE_API_KEY", "",
+    os.getenv("LEGACY_APPWRITE_API_KEY", ""),
 )
 SRC_DB = "robotics_hub"
 

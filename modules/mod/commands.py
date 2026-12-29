@@ -10,6 +10,7 @@ import discord
 from discord.ext import commands
 
 from core.perms import require_admin
+from modules.verification.admin_service import run_set_name
 
 LOG = logging.getLogger("bot.mod.commands")
 
@@ -124,6 +125,25 @@ class ModerationCommands(commands.Cog):
             )
 
         await ctx.send(f"{member.mention} has been kicked. Reason: {reason}")
+
+    @mod.command(name="setname", description="Assign a member's real name and cursive nickname.")
+    @commands.has_permissions(manage_nicknames=True)
+    async def setname(self, ctx: commands.Context, member: discord.Member, *, name: str) -> None:
+        """Type a member's real full name by hand when they never ran the form."""
+        await ctx.defer(ephemeral=True)
+        ok, message = await run_set_name(
+            member, name, getattr(self.bot, "users_repo", None)
+        )
+        if ok:
+            audit_repo = getattr(self.bot, "audit_repo", None)
+            if audit_repo:
+                await audit_repo.log_event(
+                    actor_id=ctx.author.id,
+                    action="member_set_name",
+                    target=member.id,
+                    metadata={"real_name": name.strip()},
+                )
+        await ctx.send(message, ephemeral=True)
 
     @mod.command(name="audit", description="View recent moderation and security audit records.")
     @commands.has_permissions(manage_messages=True)
